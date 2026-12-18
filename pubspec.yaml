@@ -1,0 +1,42 @@
+name: molten_glass
+description: >-
+  Liquid Glass for Flutter. Hosts Apple's UIGlassEffect views on iOS 26 and
+  later, draws a Flutter imitation everywhere else, one API with Apple's own
+  controls (style, tint, interactive, shape, merging).
+version: 0.0.1
+repository: https://github.com/danrodz/molten_glass
+issue_tracker: https://github.com/danrodz/molten_glass/issues
+
+environment:
+  sdk: ^3.8.0
+  flutter: '>=3.32.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: MoltenGlassPlugin
+
+topics:
+  - liquid-glass
+  - glass
+  - ios
+  - ui
+  - widget
+
+screenshots:
+  - description: Apple's Liquid Glass hosted under Flutter content on iOS 26 (native renderer).
+    path: doc/screenshots/native_demo.png
+  - description: The same screen drawn by the Flutter imitation.
+    path: doc/screenshots/imitation_demo.png
+  - description: The same controls over a calm background (native renderer).
+    path: doc/screenshots/native_calm.png
