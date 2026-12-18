@@ -17,7 +17,7 @@ const List<(int first, int last)> _privateUseAreas = <(int, int)>[
 
 /// Whether [text] is an icon: a single glyph from an icon font's Private
 /// Use Area, as `Icon` draws it.
-bool isIconText(InlineSpan text) {
+bool isIconText(final InlineSpan text) {
   final String plain = text.toPlainText(includeSemanticsLabels: false);
   if (plain.runes.length != 1) return false;
   final int codePoint = plain.runes.first;
@@ -31,8 +31,8 @@ bool isIconText(InlineSpan text) {
 /// counts the size the reader sees, so a 17-point label at twice the text
 /// size is large.
 bool isLargeText(
-  TextStyle? style, {
-  TextScaler textScaler = TextScaler.noScaling,
+  final TextStyle? style, {
+  final TextScaler textScaler = TextScaler.noScaling,
 }) {
   final double? styleFontSize = style?.fontSize;
   if (styleFontSize == null) return false;

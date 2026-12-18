@@ -14,37 +14,42 @@ import 'support/legibility_harness.dart';
 const Color _blue = Color(0xFF0A84FF);
 
 /// Matches when any drawPath call on the glass uses [color].
-PaintPattern _paintsPathWithColor(Color color) {
-  return paints..something((Symbol method, List<dynamic> arguments) {
-    if (method != #drawPath) return false;
-    // Paint keeps its color in 32-bit floats; compare within that precision.
-    final Color drawn = (arguments[1] as Paint).color;
-    const double tolerance = 0.001;
-    return (drawn.a - color.a).abs() < tolerance &&
-        (drawn.r - color.r).abs() < tolerance &&
-        (drawn.g - color.g).abs() < tolerance &&
-        (drawn.b - color.b).abs() < tolerance;
-  });
+PaintPattern _paintsPathWithColor(final Color color) {
+  return paints
+    ..something((final Symbol method, final List<dynamic> arguments) {
+      if (method != #drawPath) return false;
+      // Paint keeps its color in 32-bit floats; compare within that precision.
+      final Color drawn = (arguments[1] as Paint).color;
+      const double tolerance = 0.001;
+      return (drawn.a - color.a).abs() < tolerance &&
+          (drawn.r - color.r).abs() < tolerance &&
+          (drawn.g - color.g).abs() < tolerance &&
+          (drawn.b - color.b).abs() < tolerance;
+    });
 }
 
 /// Matches when the glass draws a rounded rectangle close to [expected].
-PaintPattern _paintsRRectNear(RRect expected) {
-  return paints..something((Symbol method, List<dynamic> arguments) {
-    if (method != #drawRRect) return false;
-    final RRect drawn = arguments[0] as RRect;
-    const double tolerance = 0.01;
-    return (drawn.left - expected.left).abs() < tolerance &&
-        (drawn.top - expected.top).abs() < tolerance &&
-        (drawn.width - expected.width).abs() < tolerance &&
-        (drawn.height - expected.height).abs() < tolerance &&
-        (drawn.tlRadiusX - expected.tlRadiusX).abs() < tolerance;
-  });
+PaintPattern _paintsRRectNear(final RRect expected) {
+  return paints
+    ..something((final Symbol method, final List<dynamic> arguments) {
+      if (method != #drawRRect) return false;
+      final RRect drawn = arguments[0] as RRect;
+      const double tolerance = 0.01;
+      return (drawn.left - expected.left).abs() < tolerance &&
+          (drawn.top - expected.top).abs() < tolerance &&
+          (drawn.width - expected.width).abs() < tolerance &&
+          (drawn.height - expected.height).abs() < tolerance &&
+          (drawn.tlRadiusX - expected.tlRadiusX).abs() < tolerance;
+    });
 }
 
 PaintPattern get _paintsAnyRRect => paints
-  ..something((Symbol method, List<dynamic> arguments) => method == #drawRRect);
+  ..something(
+    (final Symbol method, final List<dynamic> arguments) =>
+        method == #drawRRect,
+  );
 
-List<ui.ImageFilter> _backdropFilters(WidgetTester tester) {
+List<ui.ImageFilter> _backdropFilters(final WidgetTester tester) {
   final List<ui.ImageFilter> filters = <ui.ImageFilter>[];
   void visit(Layer? layer) {
     while (layer != null) {
@@ -62,7 +67,7 @@ List<ui.ImageFilter> _backdropFilters(WidgetTester tester) {
 
 void main() {
   testWidgets('a tint is painted as colored glass at the style strength', (
-    WidgetTester tester,
+    final WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       hostForTest(
@@ -95,7 +100,9 @@ void main() {
     );
   });
 
-  testWidgets('untinted glass paints no tint', (WidgetTester tester) async {
+  testWidgets('untinted glass paints no tint', (
+    final WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       hostForTest(const GlassSurface(child: SizedBox(width: 120, height: 60))),
     );
@@ -112,7 +119,7 @@ void main() {
   });
 
   testWidgets('a pressed element is drawn grown, with a highlight', (
-    WidgetTester tester,
+    final WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       hostForTest(
@@ -141,7 +148,7 @@ void main() {
   });
 
   testWidgets('a merged group keeps each element\'s own style', (
-    WidgetTester tester,
+    final WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       hostForTest(
@@ -159,6 +166,11 @@ void main() {
     );
     final List<ui.ImageFilter> filters = _backdropFilters(tester);
     expect(filters, contains(GlassImitationAppearance.regular.backdropFilter));
-    expect(filters, contains(GlassImitationAppearance.clear.backdropFilter));
+    expect(
+      filters,
+      contains(
+        GlassImitationAppearance.forStyle(GlassStyle.clear).backdropFilter,
+      ),
+    );
   });
 }

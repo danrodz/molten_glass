@@ -1,8 +1,9 @@
-import Flutter
+@preconcurrency import Flutter
 import UIKit
 
 /// Creates one `GlassLayerPlatformView` per Dart glass layer.
-final class GlassLayerViewFactory: NSObject, FlutterPlatformViewFactory {
+@MainActor
+final class GlassLayerViewFactory: NSObject {
   private let messenger: FlutterBinaryMessenger
 
   init(messenger: FlutterBinaryMessenger) {
@@ -31,20 +32,18 @@ final class GlassLayerViewFactory: NSObject, FlutterPlatformViewFactory {
 /// The platform view behind one Dart glass layer. Dart sends the elements'
 /// frames and parameters on `molten_glass/glass_layer_<id>`; touches on
 /// tappable glass go back on the same channel.
-final class GlassLayerPlatformView: NSObject, FlutterPlatformView {
+@MainActor
+final class GlassLayerPlatformView: NSObject {
   private let rootView: GlassLayerRootView
   private let channel: FlutterMethodChannel
 
-  // Flutter creates platform views and delivers channel messages on the main
-  // thread; assumeIsolated states that to the compiler (and traps if it ever
-  // stops being true).
   init(
     frame: CGRect,
     viewIdentifier viewId: Int64,
     messenger: FlutterBinaryMessenger,
     arguments: Any?
   ) {
-    rootView = MainActor.assumeIsolated { GlassLayerRootView(frame: frame) }
+    rootView = GlassLayerRootView(frame: frame)
     channel = FlutterMethodChannel(
       name: GlassChannelName.viewChannel(forViewId: viewId),
       binaryMessenger: messenger
@@ -52,23 +51,29 @@ final class GlassLayerPlatformView: NSObject, FlutterPlatformView {
     super.init()
 
     let initialConfiguration = GlassLayerConfiguration(arguments: arguments)
-    MainActor.assumeIsolated {
-      rootView.onEvent = { [weak self] method, arguments in
-        self?.channel.invokeMethod(method, arguments: arguments)
-      }
-      rootView.apply(initialConfiguration)
+    rootView.onEvent = { [weak self] method, arguments in
+      self?.channel.invokeMethod(method, arguments: arguments)
     }
+    rootView.apply(initialConfiguration)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
         result(nil)
         return
       }
       switch call.method {
+      case GlassChannelMethod.waitForMaterial:
+        // One answer per question: a second wait replaces the first, and a
+        // view that goes away before it reaches a window still answers, or
+        // the Dart side would wait for it, and keep its layer, forever.
+        self.answerMountWait(false)
+        self.pendingMountReply = result
+        self.rootView.whenMounted = { [weak self] in
+          self?.answerMountWait(true)
+        }
+        self.rootView.checkMount()
       case GlassChannelMethod.update:
         let configuration = GlassLayerConfiguration(arguments: call.arguments)
-        MainActor.assumeIsolated {
-          self.rootView.apply(configuration)
-        }
+        self.rootView.apply(configuration)
         result(nil)
       case GlassChannelMethod.sample:
         // Dart always sends the scale; without one there is nothing to read.
@@ -79,9 +84,7 @@ final class GlassLayerPlatformView: NSObject, FlutterPlatformView {
           return
         }
         let area = CGRect(channelMap: arguments?[GlassChannelKey.area])
-        MainActor.assumeIsolated {
-          result(self.rootView.captureScreenPixels(scale: scale, screenArea: area))
-        }
+        result(self.rootView.captureScreenPixels(scale: scale, screenArea: area))
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -89,7 +92,16 @@ final class GlassLayerPlatformView: NSObject, FlutterPlatformView {
   }
 
   deinit {
+    pendingMountReply?(false)
     channel.setMethodCallHandler(nil)
+  }
+
+  private var pendingMountReply: FlutterResult?
+
+  private func answerMountWait(_ mounted: Bool) {
+    guard let reply = pendingMountReply else { return }
+    pendingMountReply = nil
+    reply(mounted)
   }
 
   func view() -> UIView {
@@ -110,8 +122,37 @@ final class GlassLayerRootView: UIView {
   private static let bitsPerComponent = 8
 
   var onEvent: ((String, [String: Any]) -> Void)?
+  var whenMounted: (() -> Void)?
+  private var hasReportedMount = false
 
-  private var containerView: UIVisualEffectView?
+  // Creating a platform view does not put its effects in a window.
+  func checkMount() {
+    guard window != nil, !bounds.isEmpty, !elementsByIdentifier.isEmpty else { return }
+    if let complete = whenMounted {
+      hasReportedMount = true
+      whenMounted = nil
+      complete()
+    }
+    if hasReportedMount {
+      for element in elementsByIdentifier.values { element.reportMaterialTrait() }
+    }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      for element in elementsByIdentifier.values { element.resetMaterialTrait() }
+    }
+    checkMount()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    checkMount()
+  }
+
+  private var containers: [UIVisualEffectView] = []
+  private var orderedShapes: [GlassShapeConfiguration] = []
   private var appliedContainerSpacing: CGFloat?
   private var elementsByIdentifier: [Int: GlassElementView] = [:]
 
@@ -126,7 +167,7 @@ final class GlassLayerRootView: UIView {
   }
 
   func apply(_ configuration: GlassLayerConfiguration) {
-    let hostView = resolveHostView(containerSpacing: configuration.containerSpacing)
+    orderedShapes = configuration.shapes
     let incomingIdentifiers = Set(configuration.shapes.map { $0.identifier })
 
     for (identifier, element) in elementsByIdentifier
@@ -135,16 +176,25 @@ final class GlassLayerRootView: UIView {
       elementsByIdentifier[identifier] = nil
     }
 
-    for shape in configuration.shapes {
+    var host: UIView?
+    var used = 0
+    for shape in orderedShapes {
       let element = elementsByIdentifier[shape.identifier] ?? makeElement(for: shape)
       element.apply(shape)
-      // A clipped element sits in its own clipping view, outside the glass
-      // container, so it can't merge with its neighbors while clipped.
-      let targetHost = shape.visibleClip == nil ? hostView : self
-      if element.hostedView.superview !== targetHost {
-        targetHost.addSubview(element.hostedView)
+      // A clipped view lives outside the container. Start a new run above
+      // it so a later, unclipped pill can still cover it.
+      if shape.visibleClip != nil {
+        host = nil
+      } else if host == nil {
+        host = nextHost(configuration.containerSpacing, used: &used)
       }
+      placeOnTop(element.hostedView, in: host ?? self)
     }
+    while containers.count > used {
+      containers.removeLast().removeFromSuperview()
+    }
+    appliedContainerSpacing = configuration.containerSpacing
+    checkMount()
   }
 
   /// What is on screen over this layer's area right now (native glass, the
@@ -152,9 +202,9 @@ final class GlassLayerRootView: UIView {
   /// [scale] pixels per point, for the Dart legibility layer.
   ///
   /// The requested screen area takes precedence over this view's bounds.
-  /// While detached, the app's key window supplies the pixels.
+  /// A newly created view may not have joined the window yet.
   func captureScreenPixels(scale: CGFloat, screenArea: CGRect?) -> [String: Any]? {
-    guard let window = window ?? Self.keyWindow() else { return nil }
+    guard let window, !bounds.isEmpty, !elementsByIdentifier.isEmpty else { return nil }
     guard let areaInWindow = captureArea(in: window, screenArea: screenArea) else { return nil }
     guard let cgImage = snapshot(of: window, area: areaInWindow, scale: scale) else { return nil }
     guard let pixels = rgbaPixels(of: cgImage) else { return nil }
@@ -183,8 +233,8 @@ final class GlassLayerRootView: UIView {
     format.opaque = true
     let renderer = UIGraphicsImageRenderer(bounds: area, format: format)
     let image = renderer.image { _ in
-      // afterScreenUpdates: false: true forces a screen update, which made
-      // Flutter draw a frame, which scheduled the next sample, forever.
+      // afterScreenUpdates: false: true forces a screen update, which makes
+      // Flutter draw a frame, which schedules the next sample, forever.
       window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
     }
     return image.cgImage
@@ -213,13 +263,6 @@ final class GlassLayerRootView: UIView {
     return Data(pixels)
   }
 
-  private static func keyWindow() -> UIWindow? {
-    let windows = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-      .flatMap { $0.windows }
-    return windows.first(where: { $0.isKeyWindow }) ?? windows.first
-  }
-
   private func makeElement(for shape: GlassShapeConfiguration) -> GlassElementView {
     let identifier = shape.identifier
     let element = GlassElementView()
@@ -231,40 +274,53 @@ final class GlassLayerRootView: UIView {
     element.onTap = { [weak self] in
       self?.onEvent?(GlassChannelMethod.tap, [GlassChannelKey.identifier: identifier])
     }
+    element.onMaterialTrait = { [weak self] event in
+      guard let self, self.hasReportedMount else { return }
+      var payload = event
+      payload[GlassChannelKey.identifier] = identifier
+      self.onEvent?(GlassChannelMethod.materialTraitChanged, payload)
+    }
     elementsByIdentifier[identifier] = element
     return element
   }
 
-  /// The view the glass elements go into: the container's content view when
-  /// there is a container (and the SDK has one), this view otherwise.
-  private func resolveHostView(containerSpacing: CGFloat?) -> UIView {
-    guard
-      let spacing = containerSpacing,
-      let containerEffect = GlassEffectFactory.makeContainerEffect(spacing: spacing)
-    else {
-      removeContainer()
-      return self
+  private func placeOnTop(_ view: UIView, in host: UIView) {
+    if view.superview !== host {
+      host.addSubview(view)
+    } else if host.subviews.last !== view {
+      host.bringSubviewToFront(view)
     }
-    if let existingContainer = containerView {
-      if appliedContainerSpacing != spacing {
-        existingContainer.effect = containerEffect
-        appliedContainerSpacing = spacing
-      }
-      return existingContainer.contentView
+  }
+
+  private func nextHost(_ spacing: CGFloat?, used: inout Int) -> UIView {
+    guard let spacing else { return self }
+    if used == containers.count {
+      guard let effect = GlassEffectFactory.makeContainerEffect(spacing: spacing) else { return self }
+      let container = UIVisualEffectView(effect: effect)
+      container.frame = bounds
+      container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      containers.append(container)
+    } else if appliedContainerSpacing != spacing {
+      containers[used].effect = GlassEffectFactory.makeContainerEffect(spacing: spacing)
     }
-    let container = UIVisualEffectView(effect: containerEffect)
-    container.frame = bounds
-    container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    addSubview(container)
-    containerView = container
-    appliedContainerSpacing = spacing
+    let container = containers[used]
+    used += 1
+    placeOnTop(container, in: self)
     return container.contentView
   }
 
-  private func removeContainer() {
-    containerView?.removeFromSuperview()
-    containerView = nil
-    appliedContainerSpacing = nil
+  // A circular badge must leave its rectangular corners to the pill.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard self.point(inside: point, with: event) else { return nil }
+    for shape in orderedShapes.reversed() where shape.isTappable {
+      if let clip = shape.visibleClip, !clip.contains(point) { continue }
+      let path = UIBezierPath(roundedRect: shape.frame, cornerRadius: shape.cornerRadius)
+      if path.contains(point), let view = elementsByIdentifier[shape.identifier]?.hostedView,
+         let hit = view.hitTest(view.convert(point, from: self), with: event) {
+        return hit
+      }
+    }
+    return nil
   }
 }
 
@@ -283,9 +339,13 @@ final class GlassElementView: NSObject {
   private var isClipped = false
   var onPressChanged: ((Bool) -> Void)?
   var onTap: (() -> Void)?
+  var onMaterialTrait: (([String: Any]) -> Void)?
 
   private let touchControl = GlassTouchControl()
+  private var pressLight: CAGradientLayer?
   private var appliedEffectSignature: String?
+  private var materialStyle: GlassChannelStyle?
+  private var reportedInterfaceStyle: GlassChannelInterfaceStyle?
 
   override init() {
     super.init()
@@ -294,8 +354,41 @@ final class GlassElementView: NSObject {
     effectView.contentView.addSubview(touchControl)
     clipView.clipsToBounds = true
     clipView.backgroundColor = .clear
-    touchControl.onPressChanged = { [weak self] pressed in self?.onPressChanged?(pressed) }
+    touchControl.onPressChanged = { [weak self] pressed in
+      self?.pressLight?.opacity = pressed ? 1 : 0
+      self?.onPressChanged?(pressed)
+    }
     touchControl.onTap = { [weak self] in self?.onTap?() }
+    if #available(iOS 26.0, *) {
+      effectView.contentView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+        [weak self] (_: UIView, _: UITraitCollection) in
+        // Mount establishes the initial style. Later notifications describe
+        // the start of a glass transition.
+        guard let self, self.reportedInterfaceStyle != nil else { return }
+        self.reportMaterialTrait()
+      }
+    }
+  }
+
+  func resetMaterialTrait() { reportedInterfaceStyle = nil }
+
+  func reportMaterialTrait() {
+    guard #available(iOS 26.0, *),
+      let window = effectView.window,
+      let materialStyle,
+      let style = GlassChannelInterfaceStyle(effectView.contentView.traitCollection.userInterfaceStyle),
+      let appearance = GlassChannelInterfaceStyle(window.traitCollection.userInterfaceStyle),
+      style != reportedInterfaceStyle
+    else { return }
+    let initial = reportedInterfaceStyle == nil
+    reportedInterfaceStyle = style
+    onMaterialTrait?([
+      GlassChannelKey.style: materialStyle.rawValue,
+      GlassChannelKey.interfaceStyle: style.rawValue,
+      GlassChannelKey.appearance: appearance.rawValue,
+      GlassChannelKey.initial: initial,
+      GlassChannelKey.eventMicros: Int64(Date().timeIntervalSince1970 * 1_000_000)
+    ])
   }
 
   /// The view the layer places: the clipping view while clipped, the glass
@@ -310,14 +403,53 @@ final class GlassElementView: NSObject {
   }
 
   func apply(_ shape: GlassShapeConfiguration) {
+    if materialStyle != shape.style {
+      resetMaterialTrait()
+      materialStyle = shape.style
+    }
     applyFrame(shape)
     applyCorners(shape)
+    configurePressLight(shape)
     touchControl.isUserInteractionEnabled = shape.isTappable
     // Glass that owns no touches must not take them either, or it swallows
     // taps meant for a tappable element under it (it has no control).
     effectView.isUserInteractionEnabled = shape.isTappable
     clipView.isUserInteractionEnabled = shape.isTappable
     applyEffectIfChanged(shape)
+  }
+
+  // A separate Flutter overlay cannot follow the system's presentation
+  // transform exactly. The control already lives inside the effect.
+  private func configurePressLight(_ shape: GlassShapeConfiguration) {
+    guard let values = shape.pressLight, shape.isInteractive else {
+      pressLight?.removeFromSuperlayer()
+      pressLight = nil
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    let light = pressLight ?? CAGradientLayer()
+    if pressLight == nil {
+      light.type = .radial
+      light.opacity = 0
+      light.masksToBounds = true
+      touchControl.layer.addSublayer(light)
+      pressLight = light
+    }
+    let size = shape.frame.size
+    let radius = max(size.width, size.height) * min(2, max(0.1, values[2]))
+    let peak = min(1, max(0, values[0]))
+    let edge = peak * min(1, max(0, values[1]))
+    light.frame = CGRect(origin: .zero, size: size)
+    light.cornerRadius = shape.cornerRadius
+    light.startPoint = CGPoint(x: 0.5, y: 0.5)
+    light.endPoint = CGPoint(
+      x: 0.5 + radius / max(1, size.width), y: 0.5 + radius / max(1, size.height))
+    light.colors = [
+      UIColor.white.withAlphaComponent(peak).cgColor,
+      UIColor.white.withAlphaComponent(edge).cgColor
+    ]
   }
 
   private func applyFrame(_ shape: GlassShapeConfiguration) {
@@ -466,3 +598,15 @@ final class GlassTouchControl: UIControl {
     onTap?()
   }
 }
+
+#if compiler(>=6.0)
+extension GlassLayerPlatformView: @preconcurrency FlutterPlatformView {}
+#else
+extension GlassLayerPlatformView: FlutterPlatformView {}
+#endif
+
+#if compiler(>=6.0)
+extension GlassLayerViewFactory: @preconcurrency FlutterPlatformViewFactory {}
+#else
+extension GlassLayerViewFactory: FlutterPlatformViewFactory {}
+#endif

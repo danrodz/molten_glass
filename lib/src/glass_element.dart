@@ -1,21 +1,48 @@
+import 'dart:ui' as ui show Brightness;
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'color_math.dart';
 import 'glass_layer.dart';
 import 'glass_layer_controller.dart';
 import 'glass_member_geometry.dart';
 import 'glass_shape.dart';
+import 'glass_look.dart';
 import 'glass_style.dart';
+import 'imitation/glass_imitation_appearance.dart';
 import 'legibility/glyph_collection.dart';
 import 'legibility/legibility_math.dart';
 import 'legibility/legibility_state.dart';
+import 'legibility/word_film.dart';
 import 'platform/molten_glass_accessibility.dart';
+import 'platform/molten_glass_support.dart';
 
-// Quick to grow under the finger, slower to settle back with a spring:
-// close to Apple's interactive glass in the simulator recordings, compared
-// by eye rather than measured.
+// Quick to grow under the finger, slower to settle back with a spring.
 const Duration _pressInDuration = Duration(milliseconds: 110);
 const Duration _pressOutDuration = Duration(milliseconds: 420);
+
+// The heights of a compact control, a 44 or 48 point button, whose backing
+// grows in place under the word once it has drawn without its opening coat.
+const double _compactFilmMinimumSide = 44;
+
+// The message is the same for every look, so it's said once a run: a set
+// of the looks it was said for would grow with every frame of an animated one.
+bool _saidRimUnused = false;
+const String _rimUnusedMessage =
+    'molten_glass: rimLight, rimShade, rimMiddle and rimFade are drawn where '
+    'pieces join; a piece on its own with backdropRim takes its rim from '
+    'what is behind it. Set backdropRim: false to draw them there too.';
+final Set<(GlassStyle, GlassStyle)> _saidStyleOverrides =
+    <(GlassStyle, GlassStyle)>{};
+const String _askedSlot = '{asked}';
+const String _drawnSlot = '{drawn}';
+const String _styleOverriddenMessage =
+    'molten_glass: a piece asks for {asked} glass and a GlassLook.scope around '
+    'it draws {drawn}. Pass a look to the piece, or leave its style out.';
+const double _compactFilmMaximumSide = 48;
 
 /// The one implementation behind [GlassSurface] and [GlassButton]: a glass
 /// element that registers with the nearest [GlassLayer] (making its own when
@@ -26,6 +53,7 @@ class GlassElement extends StatefulWidget {
     required this.child,
     required this.shape,
     required this.style,
+    this.look,
     required this.tint,
     required this.interactive,
     required this.renderMode,
@@ -45,6 +73,9 @@ class GlassElement extends StatefulWidget {
 
   /// Regular or clear glass.
   final GlassStyle style;
+
+  /// Optional override of inherited defaults.
+  final GlassLook? look;
 
   /// Glass tint, or null for untinted glass.
   final Color? tint;
@@ -84,6 +115,7 @@ class GlassElement extends StatefulWidget {
 
 class _GlassElementState extends State<GlassElement>
     with SingleTickerProviderStateMixin {
+  bool _warnedAboutApple = false;
   late final AnimationController _pressController = AnimationController(
     vsync: this,
     duration: _pressInDuration,
@@ -98,7 +130,7 @@ class _GlassElementState extends State<GlassElement>
   );
 
   @override
-  void didUpdateWidget(GlassElement oldWidget) {
+  void didUpdateWidget(final GlassElement oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Presses animate only on interactive glass, so a press in progress ends
     // the moment the element stops being interactive.
@@ -112,7 +144,7 @@ class _GlassElementState extends State<GlassElement>
     super.dispose();
   }
 
-  void _setPressed(bool pressed) {
+  void _setPressed(final bool pressed) {
     if (!pressed) {
       _pressController.reverse();
       return;
@@ -122,7 +154,25 @@ class _GlassElementState extends State<GlassElement>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
+    assert(() {
+      final target = widget.look ?? GlassLook.maybeOf(context);
+      final renderer =
+          GlassLayerScope.maybeOf(context)?.renderPath ??
+          MoltenGlassSupport.resolveRenderPath(widget.renderMode);
+      if (!_warnedAboutApple &&
+          target != null &&
+          renderer == GlassRenderPath.native &&
+          target != GlassLook.forStyle(target.style)) {
+        _warnedAboutApple = true;
+        const warning =
+            'molten_glass: custom settings around Apple glass are experimental. '
+            'Blur can only be added. UIKit owns bend strength, bend width, reflections and press growth. '
+            'Tint is capped at full opacity. Use GlassRenderMode.flutter for the complete look.';
+        debugPrint(warning);
+      }
+      return true;
+    }());
     final Widget element = _GlassElementBody(
       element: widget,
       pressProgress: _pressProgress,
@@ -147,7 +197,11 @@ class _GlassElementBody extends StatelessWidget {
   final ValueChanged<bool> onPressChanged;
   final ValueNotifier<GlassLegibilityState> legibility;
 
-  Widget _withLabelColor(Widget child, Color? foreground, double opacity) {
+  Widget _withLabelColor(
+    final Widget child,
+    final Color? foreground,
+    final double opacity,
+  ) {
     Widget labeled = child;
     if (foreground != null) {
       labeled = DefaultTextStyle.merge(
@@ -162,7 +216,7 @@ class _GlassElementBody extends StatelessWidget {
     return Opacity(opacity: opacity, child: labeled);
   }
 
-  Widget _buildLabel() {
+  Widget _buildLabel(final GlassLegibilityRequest? request) {
     if (!element.adaptiveLegibility) {
       final double opacity = element.enabled ? 1 : minimumDisabledLabelOpacity;
       return _withLabelColor(
@@ -175,46 +229,92 @@ class _GlassElementBody extends StatelessWidget {
       valueListenable: legibility,
       child: element.child,
       builder:
-          (BuildContext context, GlassLegibilityState state, Widget? child) {
+          (
+            final BuildContext context,
+            final GlassLegibilityState state,
+            final Widget? child,
+          ) {
+            final GlassLegibilityState shown =
+                identical(state, GlassLegibilityState.initial)
+                ? request!.opening
+                : state;
             return _withLabelColor(
               child!,
-              element.foregroundColor ?? state.plan.foreground,
-              state.labelOpacity,
+              _visibleInk(context, request!, shown.plan.foreground),
+              shown.labelOpacity,
             );
           },
     );
   }
 
+  Color _visibleInk(
+    final BuildContext context,
+    final GlassLegibilityRequest request,
+    final Color selected,
+  ) {
+    final ink = request.fixedForeground ?? selected;
+    if (!request.highContrast || element.foregroundColor != null) return ink;
+    // Restore inherited ink lost to a translucent enclosing control. An
+    // app fade above the group and a child's own colors remain untouched.
+    double transmission = 1;
+    context.visitAncestorElements((final element) {
+      final widget = element.widget;
+      if (widget is GlassLayerScope) return false;
+      if (widget is Opacity) transmission *= widget.opacity;
+      return true;
+    });
+    if (transmission <= 0 || transmission >= 1) return ink;
+    return ink.withValues(alpha: (ink.a / transmission).clamp(0, 1));
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     final GlassLayerController controller = GlassLayerScope.maybeOf(context)!;
     final bool highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
-    final Brightness platformBrightness =
-        MediaQuery.maybePlatformBrightnessOf(context) ?? Brightness.light;
+    final ui.Brightness platformBrightness =
+        MediaQuery.maybePlatformBrightnessOf(context) ?? ui.Brightness.light;
     return ValueListenableBuilder<bool>(
       valueListenable: MoltenGlassAccessibility.reduceTransparency,
-      builder: (BuildContext context, bool reduceTransparency, Widget? _) {
-        final GlassLegibilityRequest? request = element.adaptiveLegibility
-            ? GlassLegibilityRequest(
-                fixedForeground: element.foregroundColor,
-                highContrast: highContrast,
-                reduceTransparency: reduceTransparency,
-                disabled: !element.enabled,
-                platformBrightness: platformBrightness,
-              )
-            : null;
-        return _buildMember(controller, request);
-      },
+      builder:
+          (
+            final BuildContext context,
+            final bool reduceTransparency,
+            Widget? _,
+          ) {
+            final GlassLegibilityRequest? request = element.adaptiveLegibility
+                ? GlassLegibilityRequest(
+                    fixedForeground:
+                        element.foregroundColor ??
+                        foregroundForTint(
+                          tintAtLookStrength(
+                            element.tint,
+                            (element.look ??
+                                    GlassLook.maybeOf(context) ??
+                                    GlassLook.forStyle(element.style))
+                                .bounded,
+                          ),
+                        ),
+                    highContrast: highContrast,
+                    reduceTransparency: reduceTransparency,
+                    disabled: !element.enabled,
+                    platformBrightness: platformBrightness,
+                  )
+                : null;
+            return _buildMember(controller, request);
+          },
     );
   }
 
   // Glass that owns its touches keeps them from the label; on the imitation
   // Flutter also handles the press and the tap (on iOS 26 the native view
   // does).
-  Widget _withTouchHandling(GlassLayerController controller, Widget label) {
+  Widget _withTouchHandling(
+    final GlassLayerController controller,
+    final Widget label,
+  ) {
     if (!element.ownsTouches) return label;
     final Widget ignoringLabel = IgnorePointer(child: label);
-    if (controller.renderPath != GlassRenderPath.imitation) {
+    if (controller.renderPath != GlassRenderPath.flutter) {
       return ignoringLabel;
     }
     return Listener(
@@ -230,27 +330,78 @@ class _GlassElementBody extends StatelessWidget {
     );
   }
 
+  void _sayRimUnused(final GlassLook look) {
+    if (!kDebugMode || !rimSettingsUnusedAlone(look)) return;
+    if (_saidRimUnused) return;
+    _saidRimUnused = true;
+    debugPrint(_rimUnusedMessage);
+  }
+
+  // A style asked for and then replaced by a look around it would do nothing
+  // in silence: a debug build says it, once for each kind of override.
+  void _sayStyleOverridden(final GlassLook? override) {
+    if (!kDebugMode ||
+        element.look != null ||
+        override == null ||
+        override.style == element.style ||
+        element.style == GlassStyle.regular) {
+      return;
+    }
+    if (!_saidStyleOverrides.add((element.style, override.style))) return;
+    debugPrint(
+      _styleOverriddenMessage
+          .replaceAll(_askedSlot, element.style.name)
+          .replaceAll(_drawnSlot, override.style.name),
+    );
+  }
+
   Widget _buildMember(
-    GlassLayerController controller,
-    GlassLegibilityRequest? request,
+    final GlassLayerController controller,
+    final GlassLegibilityRequest? request,
   ) {
     return AnimatedBuilder(
       animation: pressProgress,
-      child: _withTouchHandling(controller, _buildLabel()),
-      builder: (BuildContext context, Widget? child) {
-        return GlassMemberRenderWidget(
-          controller: controller,
-          shape: element.shape,
-          style: element.style,
-          tint: element.tint,
-          interactive: element.interactive,
-          tappable: element.ownsTouches,
-          pressProgress: pressProgress.value,
-          onNativePressChanged: onPressChanged,
-          onNativeTap: element.onTap,
-          legibility: legibility,
-          legibilityRequest: request,
+      child: _withTouchHandling(controller, _buildLabel(request)),
+      builder: (final BuildContext context, final Widget? child) {
+        final override = element.look ?? GlassLook.maybeOf(context);
+        _sayStyleOverridden(override);
+        _sayRimUnused(override ?? GlassLook.forStyle(element.style));
+        final target = (override ?? GlassLook.forStyle(element.style))
+            .forBrightness(
+              MediaQuery.maybePlatformBrightnessOf(context) ??
+                  ui.Brightness.light,
+            )
+            .bounded;
+        const duration = Duration(milliseconds: 220);
+        const paletteChange = Duration(milliseconds: 300);
+        final transition = target.rimBrightness == null
+            ? duration
+            : paletteChange;
+        return TweenAnimationBuilder<GlassLook>(
+          duration:
+              override == null ||
+                  (MediaQuery.maybeOf(context)?.disableAnimations ?? false)
+              ? Duration.zero
+              : transition,
+          tween: GlassLookTween(target: target),
           child: child,
+          builder: (final context, final look, final child) {
+            return GlassMemberRenderWidget(
+              controller: controller,
+              shape: element.shape,
+              style: look.style,
+              look: look,
+              tint: element.tint,
+              interactive: element.interactive,
+              tappable: element.ownsTouches,
+              pressProgress: pressProgress.value,
+              onNativePressChanged: onPressChanged,
+              onNativeTap: element.onTap,
+              legibility: legibility,
+              legibilityRequest: request,
+              child: child,
+            );
+          },
         );
       },
     );
@@ -262,6 +413,7 @@ class _GlassElementBody extends StatelessWidget {
 class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
   /// Creates the render widget for one glass element.
   const GlassMemberRenderWidget({
+    this.look,
     required this.controller,
     required this.shape,
     required this.style,
@@ -276,6 +428,9 @@ class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
     super.child,
     super.key,
   });
+
+  /// Material at the current animation frame.
+  final GlassLook? look;
 
   /// The layer this element renders in.
   final GlassLayerController controller;
@@ -312,7 +467,7 @@ class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
   final GlassLegibilityRequest? legibilityRequest;
 
   @override
-  RenderGlassMember createRenderObject(BuildContext context) {
+  RenderGlassMember createRenderObject(final BuildContext context) {
     return RenderGlassMember(
         controller: controller,
         shape: shape,
@@ -322,6 +477,7 @@ class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
         tappable: tappable,
         pressProgress: pressProgress,
       )
+      ..look = look
       ..onNativePressChanged = onNativePressChanged
       ..onNativeTap = onNativeTap
       ..legibility = legibility
@@ -330,11 +486,12 @@ class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
 
   @override
   void updateRenderObject(
-    BuildContext context,
-    RenderGlassMember renderObject,
+    final BuildContext context,
+    final RenderGlassMember renderObject,
   ) {
     renderObject
       ..controller = controller
+      ..look = look
       ..shape = shape
       ..style = style
       ..tint = tint
@@ -351,16 +508,17 @@ class GlassMemberRenderWidget extends SingleChildRenderObjectWidget {
 /// One glass element's render box. Draws its child (grown while pressed)
 /// and the legibility overlay under it; the glass itself is drawn by the
 /// layer behind it.
-class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
+class RenderGlassMember extends RenderProxyBox
+    implements GlassLayerMember, GlassMaterialObserver {
   /// Creates the render box for one glass element.
   RenderGlassMember({
-    required GlassLayerController controller,
-    required GlassShape shape,
-    required GlassStyle style,
-    required Color? tint,
-    required bool interactive,
-    required bool tappable,
-    required double pressProgress,
+    required final GlassLayerController controller,
+    required final GlassShape shape,
+    required final GlassStyle style,
+    required final Color? tint,
+    required final bool interactive,
+    required final bool tappable,
+    required final double pressProgress,
   }) : _controller = controller,
        _shape = shape,
        _style = style,
@@ -375,7 +533,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Where the legibility decision for this element is kept.
   ValueNotifier<GlassLegibilityState>? get legibility => _legibility;
-  set legibility(ValueNotifier<GlassLegibilityState>? value) {
+  set legibility(final ValueNotifier<GlassLegibilityState>? value) {
     if (identical(value, _legibility)) return;
     if (attached) _legibility?.removeListener(markNeedsPaint);
     _legibility = value;
@@ -387,38 +545,177 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   @override
   GlassLegibilityRequest? get legibilityRequest => _legibilityRequest;
-  set legibilityRequest(GlassLegibilityRequest? value) {
+  set legibilityRequest(final GlassLegibilityRequest? value) {
     if (value == _legibilityRequest) return;
     _legibilityRequest = value;
-    if (value == null) _legibility?.value = GlassLegibilityState.initial;
+    // A new ink needs its own backing on this frame, even if the last
+    // reading still belongs to the other side of a tint transition.
+    final ink = value?.fixedForeground;
+    final prior = legibilityState.plan.foreground;
+    final identifier = _identifier;
+    final nativeInk =
+        identifier != null &&
+        value != null &&
+        !value.frosted &&
+        ink == null &&
+        _controller.hasMaterialTrait(identifier);
+    if (value == null ||
+        (!nativeInk &&
+            (ink == null ? !isLayerForeground(prior) : ink != prior))) {
+      _legibility?.value = GlassLegibilityState.initial;
+    }
     _controller.markLayerNeedsPaint();
     _controller.legibilityRequestChanged();
   }
 
+  GlassLegibilityState Function()? _openingBacking;
+  List<Rect> _paintedLabels = const [];
+
   @override
-  GlassLegibilityState get legibilityState =>
-      _legibility?.value ?? GlassLegibilityState.initial;
+  GlassLegibilityState get legibilityState {
+    final GlassLegibilityState state =
+        _legibility?.value ?? GlassLegibilityState.initial;
+    if (identical(state, GlassLegibilityState.initial)) {
+      return _openingBacking?.call() ?? state;
+    }
+    return state;
+  }
 
   // While pressed or springing back the content is moving; a sample
   // captured a frame earlier would plan for where the label was. The plan
   // waits until it is at rest (the release spring dips below zero, so any
   // non-zero progress counts).
   @override
-  bool get isLegibilityHeld => _pressProgress != 0;
+  bool get isLegibilityHeld => _pressProgress != 0 || _fade != null;
 
   @override
-  void applyLegibility(GlassLegibilityState state) {
-    final ValueNotifier<GlassLegibilityState>? notifier = _legibility;
-    if (notifier == null || _legibilityRequest == null) return;
-    notifier.value = state;
+  bool get canFollowBackdrop => _pressProgress == 0;
+
+  @override
+  bool get hasLiveWordGuard => _localFilm && _controller.paintsFlutter;
+
+  Ticker? _fade;
+  double? _filmOpacity;
+  bool _localFilm = false;
+  // An app-colored word whose film the whole piece carries evenly. Its
+  // changes fade like a local film's, so the piece never steps.
+  bool _evenFixedInkFilm = false;
+  bool _compactFilm = false;
+
+  @override
+  void nativeMounted() {
+    final request = _legibilityRequest;
+    if (request == null ||
+        request.frosted ||
+        request.fixedForeground != null ||
+        request.platformBrightness != ui.Brightness.dark ||
+        _style != GlassStyle.regular ||
+        _tint != null ||
+        look != GlassLook.regular) {
+      return;
+    }
+    final state = legibilityState;
+    final plan = state.plan;
+    if (plan.foreground != lightForeground ||
+        plan.overlayColor != darkeningOverlay) {
+      return;
+    }
+    final layer = _controller.layerRenderBox;
+    if (layer == null ||
+        !hasSize ||
+        glyphsIn(layer).any((final g) => g.hasDeveloperColor)) {
+      return;
+    }
+    // The stock dark material supplies the dark on arrival. Removing the
+    // old coat and its inverse together prevents counting it twice.
+    _stopFade();
+    _legibility?.value = GlassLegibilityState(
+      // Distinguish this state from the initial, unsampled opening.
+      confirming: true,
+      plan: LegibilityPlan.none,
+      labelOpacity: state.labelOpacity,
+    );
+  }
+
+  void _stopFade() {
+    _fade?.dispose();
+    _fade = null;
+    _filmOpacity = null;
+  }
+
+  void _transition(final GlassLegibilityState next) {
+    final previous = legibilityState;
+    final from = _filmOpacity ?? previous.plan.overlayOpacity;
+    _stopFade();
+    if (!(_localFilm || _evenFixedInkFilm) ||
+        !attached ||
+        previous.provisional ||
+        previous.confirming ||
+        next.provisional ||
+        previous.plan.foreground != next.plan.foreground ||
+        previous.plan.overlayColor != next.plan.overlayColor ||
+        from == next.plan.overlayOpacity ||
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .accessibilityFeatures
+            .disableAnimations) {
+      return;
+    }
+    // A backing that has to grow is there at once, unless a live guard
+    // keeps the word readable meanwhile: the word film on our own drawing.
+    // A compact piece has no room for one, and Apple's glass has none.
+    if (!hasLiveWordGuard && next.plan.overlayOpacity > from) return;
+    const duration = Duration(milliseconds: 300);
+    _filmOpacity = from;
+    _fade = Ticker((final elapsed) {
+      final progress = elapsed.inMicroseconds / duration.inMicroseconds;
+      if (progress >= 1) {
+        _stopFade();
+      } else {
+        _filmOpacity =
+            from +
+            (next.plan.overlayOpacity - from) *
+                Curves.easeInOut.transform(progress);
+      }
+      markNeedsPaint();
+    })..start();
   }
 
   @override
-  List<GlassGlyph> glyphsIn(RenderBox layerBox) {
+  void applyLegibility(final GlassLegibilityState state) {
+    final ValueNotifier<GlassLegibilityState>? notifier = _legibility;
+    if (notifier == null || _legibilityRequest == null) return;
+    // A marginal bare pass does not release a stable word plate. A
+    // stronger reading can thin it to zero, without toggling on each
+    // crossing of the planning margin.
+    final before = legibilityState;
+    final target = _legibilityRequest!.targetFor(allGlyphsLarge: false);
+    if (_localFilm &&
+        !before.provisional &&
+        !before.confirming &&
+        before.plan.foreground == state.plan.foreground &&
+        before.plan.overlayOpacity > 0 &&
+        state.plan.overlayOpacity == 0 &&
+        state.plan.expectedContrast >= target &&
+        state.plan.expectedContrast < target + contrastTargetMargin &&
+        before.labelOpacity == state.labelOpacity) {
+      return;
+    }
+    _transition(state);
+    notifier.value = state;
+    if (_groupPaintsOverlay) _controller.markLayerNeedsPaint();
+  }
+
+  @override
+  List<GlassGlyph> glyphsIn(final RenderBox layerBox) {
     return collectGlyphs(
       this,
       layerBox,
-      isNestedGlass: (RenderObject node) => node is RenderGlassMember,
+      isNestedGlass: (final RenderObject node) => node is RenderGlassMember,
+      inheritedInk: _legibilityRequest?.fixedForeground == null
+          ? legibilityState.plan.foreground
+          : null,
     );
   }
 
@@ -432,7 +729,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// The layer this element renders in.
   GlassLayerController get controller => _controller;
-  set controller(GlassLayerController value) {
+  set controller(final GlassLayerController value) {
     if (identical(value, _controller)) return;
     _unregister();
     _controller = value;
@@ -443,9 +740,23 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// The glass outline.
   GlassShape get shape => _shape;
-  set shape(GlassShape value) {
+  set shape(final GlassShape value) {
     if (value == _shape) return;
     _shape = value;
+    _controller.markLayerNeedsPaint();
+  }
+
+  GlassLook? _look;
+
+  /// Material at paint time, including intermediate settings.
+  GlassLook get look => _look ?? GlassLook.forStyle(_style);
+
+  @override
+  BoxShadow get exteriorShadow => look.shadow;
+
+  set look(final GlassLook? value) {
+    if (_look == value) return;
+    _look = value;
     _controller.markLayerNeedsPaint();
   }
 
@@ -453,7 +764,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Regular or clear glass.
   GlassStyle get style => _style;
-  set style(GlassStyle value) {
+  set style(final GlassStyle value) {
     if (value == _style) return;
     _style = value;
     _controller.markLayerNeedsPaint();
@@ -463,7 +774,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Glass tint.
   Color? get tint => _tint;
-  set tint(Color? value) {
+  set tint(final Color? value) {
     if (value == _tint) return;
     _tint = value;
     _controller.markLayerNeedsPaint();
@@ -473,7 +784,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Whether the glass reacts to touch.
   bool get interactive => _interactive;
-  set interactive(bool value) {
+  set interactive(final bool value) {
     if (value == _interactive) return;
     _interactive = value;
     _controller.markLayerNeedsPaint();
@@ -483,7 +794,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Whether touches belong to the glass.
   bool get tappable => _tappable;
-  set tappable(bool value) {
+  set tappable(final bool value) {
     if (value == _tappable) return;
     _tappable = value;
     _controller.markLayerNeedsPaint();
@@ -493,7 +804,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   /// Press animation progress, 0 to 1.
   double get pressProgress => _pressProgress;
-  set pressProgress(double value) {
+  set pressProgress(final double value) {
     if (value == _pressProgress) return;
     _pressProgress = value;
     markNeedsPaint();
@@ -512,7 +823,7 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
   }
 
   @override
-  void attach(PipelineOwner owner) {
+  void attach(final PipelineOwner owner) {
     super.attach(owner);
     _legibility?.addListener(markNeedsPaint);
     _register();
@@ -520,13 +831,17 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
 
   @override
   void detach() {
+    _stopFade();
     _legibility?.removeListener(markNeedsPaint);
     _unregister();
     super.detach();
   }
 
   @override
-  GlassMemberGeometry? geometryIn(RenderBox layerBox, int identifier) {
+  GlassMemberGeometry? geometryIn(
+    final RenderBox layerBox,
+    final int identifier,
+  ) {
     if (!hasSize) return null;
     final _PathToLayer? path = _inspectPathToLayer(layerBox);
     if (path == null) return null;
@@ -536,7 +851,67 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
     );
     final Rect? clip = path.clip;
     if (clip != null && !clip.overlaps(bounds)) return null;
+    final waiting = _waitingLook(bounds.size);
+    final displayedLook = waiting ?? _darkPaintLook() ?? look;
+    // A surface containing only an image needs no startup backing.
+    final GlassLegibilityRequest? request = _legibilityRequest;
+    if (request != null &&
+        identical(_legibility?.value, GlassLegibilityState.initial)) {
+      final (:inks, :allLarge) = collectOpeningInks(
+        this,
+        layerBox,
+        isNestedGlass: (final RenderObject node) => node is RenderGlassMember,
+        inheritedInk: request.openingForeground,
+        visibleClip: clip,
+      );
+      // Required frost remains under a fixed foreground during a fade.
+      if (inks.isEmpty && request.frosted && request.fixedForeground != null) {
+        inks.add(request.fixedForeground!);
+      }
+      // Other members' positions become available after geometry collection.
+      // Cache the opening across paint and the matching first sample.
+      GlassLegibilityState? opening;
+      _openingBacking = inks.isEmpty
+          ? null
+          : () => opening ??= request.openingForInks(
+              inks,
+              tint: _tint,
+              tintControlsInk:
+                  request.fixedForeground != null ||
+                  (tintAtLookStrength(_tint, look)?.a ?? 0) >= paintOpacity,
+              allLarge: allLarge,
+              material: waiting == null
+                  ? _openingMaterial(identifier, bounds, displayedLook)
+                  : GlassImitationAppearance.fromLook(waiting),
+            );
+    } else {
+      _openingBacking = null;
+    }
+    if (_groupPaintsOverlay && request != null) {
+      final labels = <Rect>[
+        for (final glyph in glyphsIn(layerBox))
+          if (clip == null || clip.overlaps(glyph.rect))
+            clip?.intersect(glyph.rect) ?? glyph.rect,
+      ];
+      // Preserve the measured backing during a paint-only fade. A fresh
+      // measurement of an empty member clears its plan.
+      if (labels.isNotEmpty || legibilityState.plan.isInitial) {
+        _paintedLabels = labels;
+      }
+    } else {
+      _paintedLabels = const [];
+    }
     return GlassMemberGeometry(
+      labelBounds: _paintedLabels,
+      evenOpeningBacking: _evenOpeningBacking,
+      apart: request?.highContrast ?? false,
+      frost: _frostOf(request),
+      look: displayedLook,
+      nativeLook: waiting == null ? null : look,
+      imageBackdrop:
+          _controller.paintsFlutter && _controller.containerSpacing == null
+          ? _controller.imageBackdrop
+          : null,
       identifier: identifier,
       bounds: bounds,
       shape: _shape,
@@ -549,15 +924,132 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
     );
   }
 
+  // The frost the system lays over the piece, the same one the frosted
+  // fallback paints: the overlay for its frosted labels at its strength.
+  Color? _frostOf(final GlassLegibilityRequest? request) {
+    final Color? foreground = request?.frostedForeground;
+    if (foreground == null) return null;
+    return overlayFor(foreground).withValues(alpha: frostedOverlayOpacity);
+  }
+
+  GlassImitationAppearance? _openingMaterial(
+    final int identifier,
+    final Rect bounds,
+    final GlassLook displayedLook,
+  ) {
+    if (_tint == null || !_controller.paintsFlutter || isLegibilityHeld) {
+      return null;
+    }
+    // Overlapping pieces may share a different tint under this label.
+    if (_controller.latestGeometry.any(
+      (final other) =>
+          other.identifier != identifier &&
+          other.displayedBounds.overlaps(bounds),
+    )) {
+      return null;
+    }
+    if (_controller.containerSpacing == null &&
+        _controller.imageBackdrop != null) {
+      return _controller.imageBackdrop!.appearance;
+    }
+    return GlassImitationAppearance.fromLook(displayedLook);
+  }
+
+  GlassLook? _darkPaintLook() {
+    final request = _legibilityRequest;
+    final tint = _tint;
+    if (_controller.renderPath != GlassRenderPath.flutter ||
+        _groupPaintsOverlay ||
+        _controller.imageBackdrop != null ||
+        onNativeTap == null ||
+        request == null ||
+        request.platformBrightness != ui.Brightness.dark ||
+        request.frosted ||
+        look != GlassLook.regular ||
+        tint == null ||
+        tint.a != 1 ||
+        tint.r == tint.g && tint.g == tint.b) {
+      return null;
+    }
+    // Preserve the paint in dark while leaving some backdrop transmission.
+    // Any remaining legibility correction is planned over this same body.
+    const paintedCoverage = 0.9;
+    return look.copyWith(tintStrength: paintedCoverage);
+  }
+
+  GlassLook? _waitingLook(final Size size) {
+    final request = _legibilityRequest;
+    if (!_controller.waitingForGlass || _controller.imageBackdrop != null) {
+      return null;
+    }
+    final tint = _tint;
+    if (tint != null) {
+      final nativeTint = tintAtLookStrength(tint, look)!;
+      if (nativeTint.a >= paintOpacity) {
+        // The provisional renderer should use the same tint coverage as
+        // the native request, with legibility computed on that same body.
+        // Paint with adaptive legibility off waits in its color as well.
+        final base =
+            request != null &&
+                request.platformBrightness == ui.Brightness.dark &&
+                _groupPaintsOverlay &&
+                tint.a < 1 &&
+                !request.frosted &&
+                look == GlassLook.regular
+            ? _waitingRegular(size.shortestSide, request.platformBrightness)
+            : look;
+        return base.copyWith(tintStrength: nativeTint.a / tint.a);
+      }
+      return null;
+    }
+    if (request == null) return null;
+    final brightness = request.platformBrightness;
+    if (look != GlassLook.regular ||
+        request.fixedForeground != null ||
+        request.frosted) {
+      return null;
+    }
+    const lastMeasuredHeight = 60.0;
+    const unmeasuredCardHeight = 80.0;
+    const wideCardWidth = 240.0;
+    // A wide card just above the limit takes the look of the limit's height.
+    // Beyond this narrow range the tall fallback still owns its color.
+    final compactCard =
+        size.width >= wideCardWidth &&
+        size.height > lastMeasuredHeight &&
+        size.height < unmeasuredCardHeight;
+    return _waitingRegular(
+      compactCard ? lastMeasuredHeight : size.shortestSide,
+      brightness,
+    );
+  }
+
+  GlassLook _waitingRegular(
+    final double shortSide,
+    final ui.Brightness brightness,
+  ) {
+    final measured = GlassLook.regularOver(
+      background: brightness == ui.Brightness.dark ? opaqueBlack : opaqueWhite,
+      shortSide: shortSide,
+      brightness: brightness,
+    );
+    // Tall pieces use the stock material. Let the same opening planner
+    // account for that body before choosing a whole-piece backing.
+    if (measured == GlassLook.regular) return measured;
+    // The backdrop is unknown before the first read. Use the material
+    // for the current appearance while UIKit is still mounting.
+    return measured.copyWith(bend: 0, backdropRim: false);
+  }
+
   @override
-  bool isBehindRepaintBoundary(RenderBox layerBox) {
+  bool isBehindRepaintBoundary(final RenderBox layerBox) {
     return _inspectPathToLayer(layerBox)?.crossesRepaintBoundary ?? false;
   }
 
   /// Walks up from this element to [layerBox], collecting the clips applied
   /// on the way (in layer coordinates) and whether a repaint boundary sits in
   /// between. Null when this element isn't below [layerBox].
-  _PathToLayer? _inspectPathToLayer(RenderBox layerBox) {
+  _PathToLayer? _inspectPathToLayer(final RenderBox layerBox) {
     Rect? clip;
     bool crossesRepaintBoundary = false;
     RenderObject child = this;
@@ -582,14 +1074,14 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
     );
   }
 
-  static Rect? _partialClip(Rect? clip, Rect bounds) {
+  static Rect? _partialClip(final Rect? clip, final Rect bounds) {
     if (clip == null) return null;
     if (clip.intersect(bounds) == bounds) return null;
     return clip;
   }
 
   @override
-  void handleNativePressChanged(bool pressed) {
+  void handleNativePressChanged(final bool pressed) {
     onNativePressChanged?.call(pressed);
   }
 
@@ -604,7 +1096,10 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
   /// boxes included) sees it where it is drawn.
   Matrix4? get _pressTransform {
     if (_pressProgress == 0) return null;
-    final double scale = glassPressedScale(_pressProgress);
+    final growth = _controller.paintsFlutter
+        ? look.pressGrowth
+        : glassPressedScaleIncrease;
+    final double scale = glassPressedScale(_pressProgress, growth);
     final Offset center = size.center(Offset.zero);
     return Matrix4.diagonal3Values(scale, scale, 1)..setTranslationRaw(
       center.dx - scale * center.dx,
@@ -614,14 +1109,48 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
   }
 
   @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+  void applyPaintTransform(final RenderBox child, final Matrix4 transform) {
     super.applyPaintTransform(child, transform);
     final Matrix4? press = _pressTransform;
     if (press != null) transform.multiply(press);
   }
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+  bool hitTestChildren(
+    final BoxHitTestResult result, {
+    required final Offset position,
+  }) {
+    if (_tappable &&
+        !_shape.toRoundedRectangle(Offset.zero & size).contains(position)) {
+      return false;
+    }
+    // An interactive parent ignores ordinary label gestures. A nested
+    // glass button in this same layer still owns its visible outline.
+    final layer = _controller.layerRenderBox;
+    if (_tappable &&
+        layer != null &&
+        _controller.renderPath == GlassRenderPath.flutter) {
+      final id = _controller.tappableAt(
+        localToGlobal(position, ancestor: layer),
+      );
+      final target = id == null ? null : _controller.memberFor(id);
+      if (target is RenderGlassMember &&
+          target != this &&
+          target.depth > depth) {
+        RenderObject? ancestor = target.parent;
+        while (ancestor != null && ancestor.depth > depth) {
+          ancestor = ancestor.parent;
+        }
+        if (ancestor == this) {
+          return result.addWithPaintTransform(
+            transform: target.getTransformTo(this),
+            position: position,
+            hitTest: (final result, final point) =>
+                target.hitTest(result, position: point),
+          );
+        }
+      }
+    }
     final Matrix4? press = _pressTransform;
     if (press == null) {
       return super.hitTestChildren(result, position: position);
@@ -629,14 +1158,14 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
     return result.addWithPaintTransform(
       transform: press,
       position: position,
-      hitTest: (BoxHitTestResult result, Offset transformed) {
+      hitTest: (final BoxHitTestResult result, final Offset transformed) {
         return super.hitTestChildren(result, position: transformed);
       },
     );
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) {
+  void paint(final PaintingContext context, final Offset offset) {
     final Matrix4? press = _pressTransform;
     if (press == null) {
       _paintWithLegibilityOverlay(context, offset);
@@ -650,18 +1179,110 @@ class RenderGlassMember extends RenderProxyBox implements GlassLayerMember {
     );
   }
 
+  // Two individually clipped overlays would draw the old member caps
+  // inside a merged piece, even when its tint is continuous.
+  bool get _groupPaintsOverlay => _controller.containerSpacing != null;
+
   /// The legibility overlay sits under the label and over the glass (over
   /// the imitation's paint, over the native view on iOS 26), inside the
   /// element's outline.
-  void _paintWithLegibilityOverlay(PaintingContext context, Offset offset) {
-    final GlassLegibilityState state = legibilityState;
-    if (_legibilityRequest != null && state.plan.overlayOpacity > 0) {
+  @override
+  Color get backingColor {
+    final plan = legibilityState.plan;
+    return plan.overlayColor.withValues(
+      alpha: _filmOpacity ?? plan.overlayOpacity,
+    );
+  }
+
+  bool get _evenOpeningBacking =>
+      legibilityState.provisional ||
+      legibilityState.confirming ||
+      (_identifier != null &&
+          _controller.keepsNativeOpeningWhole(_identifier!)) ||
+      _controller.nativeMaterialUnread;
+
+  void _paintWithLegibilityOverlay(
+    final PaintingContext context,
+    final Offset offset,
+  ) {
+    final color = backingColor;
+    _localFilm = false;
+    _evenFixedInkFilm = false;
+    final request = _legibilityRequest;
+    final eligible =
+        request != null &&
+        !request.frosted &&
+        (tintAtLookStrength(_tint, look)?.a ?? 0) < paintOpacity;
+    final independent =
+        !_groupPaintsOverlay ||
+        _controller.latestGeometry.any(
+          (final piece) =>
+              piece.identifier == _identifier && piece.localBacking,
+        );
+    // Once a compact control has drawn without its opening coat, future
+    // corrections can grow in place under the word without moving the
+    // whole backing from one frame to the next.
+    final compact =
+        _style == GlassStyle.clear &&
+        size.shortestSide >= _compactFilmMinimumSide &&
+        size.shortestSide <= _compactFilmMaximumSide &&
+        _controller.paintsFlutter &&
+        _controller.latestGeometry.length == 1 &&
+        request?.fixedForeground == null &&
+        _tint == null &&
+        !legibilityState.provisional &&
+        !legibilityState.confirming;
+    _compactFilm =
+        eligible && independent && compact && (_compactFilm || color.a == 0);
+    if (eligible && independent && !_evenOpeningBacking) {
+      final glyphs = glyphsIn(this);
+      final press = _pressTransform;
+      final undo = press == null ? null : Matrix4.tryInvert(press);
+      final boxes = [
+        for (final g in glyphs)
+          undo == null ? g.rect : MatrixUtils.transformRect(undo, g.rect),
+      ];
+      final inkIsFixed =
+          request.fixedForeground != null ||
+          glyphs.any((final glyph) => glyph.hasDeveloperColor);
+      final double even = inkIsFixed ? evenShareOfFilm(color.a) : 0;
+      _evenFixedInkFilm = even > 0;
+      if (boxes.isNotEmpty &&
+          (_compactFilm ||
+              (_controller.imageBackdrop?.appearance.look ?? look)
+                  .backdropRim ||
+              needsWordFilm(Offset.zero & size, boxes))) {
+        _localFilm = true;
+        final outline = _shape.toRoundedRectangle(Offset.zero & size);
+        final evenCoat = color.a * even;
+        if (evenCoat > 0) {
+          context.canvas.drawRRect(
+            outline.shift(offset),
+            Paint()..color = color.withValues(alpha: evenCoat),
+          );
+        }
+        paintWordFilm(
+          context,
+          offset,
+          outline,
+          boxes,
+          color.withValues(alpha: filmAboveEvenCoat(color.a, evenCoat)),
+          [
+            for (final glyph in glyphs)
+              glyph.color ?? legibilityState.plan.foreground,
+          ],
+          live: _controller.paintsFlutter,
+          inheritedInk: inkIsFixed ? null : legibilityState.plan.foreground,
+          inksAreFixed: inkIsFixed,
+        );
+        super.paint(context, offset);
+        return;
+      }
+    }
+    if (independent && color.a > 0) {
       context.canvas.drawRRect(
         _shape.toRoundedRectangle(offset & size),
-        Paint()
-          ..color = state.plan.overlayColor.withValues(
-            alpha: state.plan.overlayOpacity,
-          ),
+        Paint()..color = color,
       );
     }
     super.paint(context, offset);

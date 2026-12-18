@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'glass_layer.dart';
+import 'glass_look.dart';
 import 'glass_style.dart';
 
 /// The default distance at which grouped glass starts to merge.
@@ -12,8 +13,8 @@ const double defaultGlassGroupGap = 8;
 /// Renders several glass elements as one container, so they share light and
 /// flow into each other when they get close, like `UIGlassContainerEffect`.
 ///
-/// [spacing] is Apple's merge distance, not a layout gap: two elements closer
-/// than [spacing] start to merge, and overlapping elements always merge.
+/// [spacing] is Apple's merging parameter. The Flutter renderer joins
+/// adjacent pieces at up to half that distance and joins intersecting glass.
 /// The layout gap between [children] is [gap]. The default layout is a
 /// single [Flex] row (or column), which can overflow like any `Row` when the
 /// text gets large; to let a row of glass wrap onto more lines, use
@@ -32,6 +33,7 @@ class GlassGroup extends StatelessWidget {
     this.mainAxisAlignment = MainAxisAlignment.start,
     this.crossAxisAlignment = CrossAxisAlignment.center,
     this.renderMode = GlassRenderMode.automatic,
+    this.look,
     super.key,
   }) : child = null;
 
@@ -41,6 +43,7 @@ class GlassGroup extends StatelessWidget {
     required Widget this.child,
     this.spacing = defaultGlassGroupSpacing,
     this.renderMode = GlassRenderMode.automatic,
+    this.look,
     super.key,
   }) : children = null,
        direction = Axis.horizontal,
@@ -55,7 +58,8 @@ class GlassGroup extends StatelessWidget {
   final Widget? child;
 
   /// Distance at which elements start to merge
-  /// (`UIGlassContainerEffect.spacing`).
+  /// (`UIGlassContainerEffect.spacing`). The Flutter renderer joins aligned
+  /// neighbors within half of it.
   final double spacing;
 
   /// Row or column, for the default layout.
@@ -73,16 +77,21 @@ class GlassGroup extends StatelessWidget {
   /// Which renderer to use for every element in the group.
   final GlassRenderMode renderMode;
 
+  /// A default for this group. An individual piece can override it.
+  final GlassLook? look;
+
   @override
-  Widget build(BuildContext context) {
-    return GlassLayer(
+  Widget build(final BuildContext context) {
+    final layer = GlassLayer(
       containerSpacing: spacing,
       renderMode: renderMode,
       child: child ?? _buildFlex(children!),
     );
+    if (look == null) return layer;
+    return GlassLook.scope(look: look!, child: layer);
   }
 
-  Widget _buildFlex(List<Widget> items) {
+  Widget _buildFlex(final List<Widget> items) {
     return Flex(
       direction: direction,
       mainAxisSize: MainAxisSize.min,

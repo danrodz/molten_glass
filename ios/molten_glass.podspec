@@ -1,14 +1,14 @@
 Pod::Spec.new do |s|
   s.name             = 'molten_glass'
-  s.version          = '0.0.1'
+  s.version          = '0.0.2'
   s.summary          = "Apple's Liquid Glass (UIGlassEffect) for Flutter."
   s.description      = <<-DESC
 Hosts UIVisualEffectView with UIGlassEffect and UIGlassContainerEffect on iOS 26
 and later, driven from Flutter.
                        DESC
   s.homepage         = 'https://pub.dev/packages/molten_glass'
-  s.license          = { :file => '../LICENSE' }
-  s.author           = { 'molten_glass authors' => 'authors@example.invalid' }
+  s.license          = { :type => 'MIT', :file => '../LICENSE' }
+  s.author           = 'The molten_glass authors'
   s.source           = { :path => '.' }
   s.source_files     = 'molten_glass/Sources/molten_glass/**/*.swift'
   s.resource_bundles = { 'molten_glass_privacy' => ['molten_glass/Sources/molten_glass/PrivacyInfo.xcprivacy'] }

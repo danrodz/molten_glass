@@ -1,3 +1,6 @@
+// Flutter 3.32 provides MaterialApp through this library.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show MaterialApp;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:molten_glass/molten_glass.dart';
@@ -12,6 +15,7 @@ import 'demo_icons.dart';
 import 'demo_style.dart';
 import 'demo_tab_bar.dart';
 import 'launch_environment.dart';
+import 'look_editor.dart';
 import 'legibility_switch.dart';
 import 'refraction_probe_screen.dart';
 
@@ -25,7 +29,12 @@ const bool _semanticsRequestedAtBuild = bool.fromEnvironment(
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LaunchEnvironment.load();
-  runApp(const MoltenGlassExampleApp());
+  runExample(const GlassDemoScreen());
+}
+
+/// Starts the example on [home] after loading its launch environment.
+void runExample(final Widget home) {
+  runApp(MoltenGlassExampleApp(home: home));
   AccessibilityDumper.startIfEnabled();
   final bool requestedByUiTest =
       LaunchEnvironment.value(LaunchVariable.uiTest) == LaunchVariable.uiTestOn;
@@ -43,19 +52,22 @@ const EdgeInsets _demoRowsPadding = EdgeInsets.only(top: 12, bottom: 20);
 /// The example app.
 class MoltenGlassExampleApp extends StatelessWidget {
   /// Creates the example app.
-  const MoltenGlassExampleApp({super.key});
+  const MoltenGlassExampleApp({this.home = const GlassDemoScreen(), super.key});
+
+  /// The initial page.
+  final Widget home;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     return WidgetsApp(
-      title: 'molten_glass',
+      title: 'Molten Glass',
       color: DemoColors.background,
       debugShowCheckedModeBanner: false,
       textStyle: const TextStyle(
         color: DemoColors.white,
         fontSize: DemoFontSize.body,
       ),
-      builder: (BuildContext context, Widget? child) => const GlassDemoScreen(),
+      builder: (final BuildContext context, final Widget? child) => home,
     );
   }
 }
@@ -80,30 +92,37 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
   bool _isGroupMerged =
       LaunchEnvironment.value(LaunchVariable.merged) ==
       LaunchVariable.trueValue;
-  int _favoriteCount = 0;
+  bool _saved = false;
+  late bool _editor = _startScreen == 'looks';
 
   static GlassRenderMode _initialRenderMode() {
     if (LaunchEnvironment.value(LaunchVariable.renderMode) ==
         LaunchVariable.imitationRenderMode) {
-      return GlassRenderMode.imitation;
+      return GlassRenderMode.flutter;
     }
     return GlassRenderMode.automatic;
   }
 
-  void _showChecks(bool isShowing) {
+  void _showChecks(final bool isShowing) {
     setState(() => _isShowingChecks = isShowing);
   }
 
   void _toggleMerge() => setState(() => _isGroupMerged = !_isGroupMerged);
 
-  void _addFavorite() => setState(() => _favoriteCount += 1);
+  void _addFavorite() => setState(() => _saved = !_saved);
 
-  void _selectRenderMode(GlassRenderMode mode) {
+  void _selectRenderMode(final GlassRenderMode mode) {
     setState(() => _renderMode = mode);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
+    if (_editor) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: LookEditor(onClose: () => setState(() => _editor = false)),
+      );
+    }
     if (_startScreen == LaunchVariable.refractionProbeScreen) {
       return RefractionProbeScreen(renderMode: _renderMode);
     }
@@ -114,6 +133,7 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
       return GlassChecksScreen(
         renderMode: _renderMode,
         onBack: () => _showChecks(false),
+        onCustomize: () => setState(() => _editor = true),
       );
     }
     return Stack(
@@ -125,7 +145,7 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
             child: KeyedSubtree(
               key: ValueKey<GlassRenderMode>(_renderMode),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   _buildTopBar(),
                   Expanded(
@@ -135,7 +155,7 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
                     // the page behind it; the default (opaque) would take
                     // every touch over its whole area.
                     child: SingleChildScrollView(
-                      reverse: true,
+                      reverse: MediaQuery.textScalerOf(context).scale(16) <= 16,
                       hitTestBehavior: HitTestBehavior.deferToChild,
                       padding: _demoRowsPadding,
                       child: _buildDemoRows(),
@@ -201,8 +221,8 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
               ),
               _RenderModeChip(
                 label: 'Imitation',
-                isSelected: _renderMode == GlassRenderMode.imitation,
-                onPressed: () => _selectRenderMode(GlassRenderMode.imitation),
+                isSelected: _renderMode == GlassRenderMode.flutter,
+                onPressed: () => _selectRenderMode(GlassRenderMode.flutter),
               ),
             ],
           ),
@@ -213,11 +233,12 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
 
   Widget _buildDemoRows() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       spacing: DemoMetrics.rowSpacing,
       children: <Widget>[
-        const Caption('Regular · Clear · Disabled'),
+        const Caption('Materials'),
         Wrap(
+          alignment: WrapAlignment.center,
           spacing: DemoMetrics.rowSpacing,
           runSpacing: DemoMetrics.rowSpacing,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -245,13 +266,16 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
         ),
         const Caption('Tinted'),
         Wrap(
+          alignment: WrapAlignment.center,
           spacing: DemoMetrics.rowSpacing,
           runSpacing: DemoMetrics.rowSpacing,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             GlassButton(
               adaptiveLegibility: exampleLegibility,
-              tint: DemoColors.blue,
+              tint: MediaQuery.platformBrightnessOf(context) == Brightness.dark
+                  ? const Color(0xff174475)
+                  : DemoColors.blue,
               renderMode: _renderMode,
               onPressed: () {},
               child: const Text('Continue'),
@@ -271,12 +295,13 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
               style: GlassStyle.clear,
               renderMode: _renderMode,
               padding: DemoMetrics.capsulePadding,
-              child: Text('$_favoriteCount likes'),
+              child: Text(_saved ? 'Saved' : 'Save route'),
             ),
           ],
         ),
-        const Caption('Group: glass that merges when close'),
+        const Caption('Merge nearby controls'),
         Wrap(
+          alignment: WrapAlignment.center,
           spacing: DemoMetrics.sectionSpacing,
           runSpacing: DemoMetrics.sectionSpacing,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -287,28 +312,29 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
               ),
               duration: _mergeAnimationDuration,
               curve: Curves.easeInOutCubic,
-              builder: (BuildContext context, double gap, Widget? _) {
-                return GlassGroup(
-                  renderMode: _renderMode,
-                  gap: gap,
-                  spacing: _demoGroupMergeSpacing,
-                  children: <Widget>[
-                    for (final (IconData icon, String label)
-                        in const <(IconData, String)>[
-                          (DemoIcons.add, 'Add'),
-                          (DemoIcons.bookmark, 'Bookmark'),
-                          (DemoIcons.play, 'Play'),
-                        ])
-                      GlassButton(
-                        adaptiveLegibility: exampleLegibility,
-                        shape: const GlassShape.circle(),
-                        semanticLabel: label,
-                        onPressed: () {},
-                        child: Icon(icon),
-                      ),
-                  ],
-                );
-              },
+              builder:
+                  (final BuildContext context, final double gap, Widget? _) {
+                    return GlassGroup(
+                      renderMode: _renderMode,
+                      gap: gap,
+                      spacing: _demoGroupMergeSpacing,
+                      children: <Widget>[
+                        for (final (IconData icon, String label)
+                            in const <(IconData, String)>[
+                              (DemoIcons.add, 'Add'),
+                              (DemoIcons.bookmark, 'Bookmark'),
+                              (DemoIcons.play, 'Play'),
+                            ])
+                          GlassButton(
+                            adaptiveLegibility: exampleLegibility,
+                            shape: const GlassShape.circle(),
+                            semanticLabel: label,
+                            onPressed: () {},
+                            child: Icon(icon),
+                          ),
+                      ],
+                    );
+                  },
             ),
             GlassButton(
               adaptiveLegibility: exampleLegibility,
@@ -319,7 +345,7 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
             ),
           ],
         ),
-        const Caption('Surface'),
+        const Caption('Coastal trail'),
         GlassSurface(
           adaptiveLegibility: exampleLegibility,
           renderMode: _renderMode,
@@ -327,8 +353,7 @@ class _GlassDemoScreenState extends State<GlassDemoScreen> {
           child: const SizedBox(
             width: double.infinity,
             child: Text(
-              'A rounded-rectangle surface. Its child stays interactive; the '
-              'glass takes the size of the content.',
+              'Scroll the map to follow the blue path.',
               style: TextStyle(
                 fontSize: DemoFontSize.body,
                 height: demoBodyLineHeight,
@@ -352,20 +377,69 @@ class _RenderModeChip extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onPressed;
 
-  Color? get _tint {
-    if (!isSelected) return null;
-    return DemoColors.selectedChipTint;
+  Color? _segmentTint(final bool dark) {
+    if (!dark) return isSelected ? DemoColors.selectedChipTint : null;
+    return isSelected ? const Color(0xff174475) : const Color(0x9905162e);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
+    final bool dark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     return GlassButton(
       adaptiveLegibility: exampleLegibility,
-      style: GlassStyle.clear,
-      tint: _tint,
+      tint: _segmentTint(dark),
       padding: DemoMetrics.chipPadding,
       onPressed: onPressed,
-      child: Text(label, style: const TextStyle(fontSize: DemoFontSize.chip)),
+      child: Semantics(
+        selected: isSelected,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: <Widget>[
+            SizedBox.square(
+              dimension: 20,
+              child: isSelected
+                  ? CustomPaint(
+                      key: const ValueKey<String>('selection'),
+                      painter: _Selection(dark),
+                    )
+                  : null,
+            ),
+            Text(label, style: const TextStyle(fontSize: DemoFontSize.chip)),
+          ],
+        ),
+      ),
     );
   }
+}
+
+class _Selection extends CustomPainter {
+  const _Selection(this.dark);
+  final bool dark;
+  static const Color _navy = Color(0xff12345d);
+  @override
+  void paint(final Canvas canvas, final Size size) {
+    final center = size.center(Offset.zero);
+    canvas.drawCircle(
+      center,
+      size.shortestSide / 2,
+      Paint()..color = (dark ? DemoColors.white : _navy),
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(5, 10)
+        ..lineTo(9, 14)
+        ..lineTo(15, 7),
+      Paint()
+        ..color = (dark ? _navy : DemoColors.white)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(final _Selection oldDelegate) => dark != oldDelegate.dark;
 }

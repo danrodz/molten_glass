@@ -9,11 +9,12 @@ import 'operating_system_version_stub.dart'
 /// The first iOS release that ships `UIGlassEffect`.
 const int minimumMoltenGlassIosMajorVersion = 26;
 
-final RegExp _firstVersionNumberPattern = RegExp(r'(\d+)(?:\.\d+)*');
+const String _versionNumberExpression = r'(\d+)(?:\.\d+)*';
+final RegExp _firstVersionNumberPattern = RegExp(_versionNumberExpression);
 
 /// Reads the major version out of an operating system version string such as
 /// `Version 26.1 (Build 23B74)` or `26.0`. Returns null when there is none.
-int? parseMajorOperatingSystemVersion(String? operatingSystemVersion) {
+int? parseMajorOperatingSystemVersion(final String? operatingSystemVersion) {
   if (operatingSystemVersion == null) return null;
   final RegExpMatch? match = _firstVersionNumberPattern.firstMatch(
     operatingSystemVersion,
@@ -66,16 +67,18 @@ abstract final class MoltenGlassSupport {
   }
 
   /// The renderer [requestedMode] resolves to on this platform.
-  static GlassRenderPath resolveRenderPath(GlassRenderMode requestedMode) {
-    if (requestedMode == GlassRenderMode.imitation) {
-      return GlassRenderPath.imitation;
+  static GlassRenderPath resolveRenderPath(
+    final GlassRenderMode requestedMode,
+  ) {
+    if (requestedMode == GlassRenderMode.flutter) {
+      return GlassRenderPath.flutter;
     }
     if (requestedMode == GlassRenderMode.native) {
       return _canHostPlatformView
           ? GlassRenderPath.native
-          : GlassRenderPath.imitation;
+          : GlassRenderPath.flutter;
     }
-    return isAvailable ? GlassRenderPath.native : GlassRenderPath.imitation;
+    return isAvailable ? GlassRenderPath.native : GlassRenderPath.flutter;
   }
 
   static bool get _canHostPlatformView {

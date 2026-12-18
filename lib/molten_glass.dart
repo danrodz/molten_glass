@@ -1,7 +1,8 @@
 /// Apple's Liquid Glass for Flutter: the real `UIGlassEffect` on iOS 26 and
-/// later, a matching Flutter imitation everywhere else, one API.
+/// later, a matching Flutter renderer everywhere else, one API.
 library;
 
+export 'src/glass_look.dart' show GlassLook;
 export 'src/glass_button.dart' show GlassButton;
 export 'src/glass_group.dart'
     show GlassGroup, defaultGlassGroupGap, defaultGlassGroupSpacing;

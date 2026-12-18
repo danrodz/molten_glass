@@ -27,7 +27,7 @@ abstract final class MoltenGlassAccessibility {
   /// Forces [reduceTransparency] in tests. Does nothing outside debug
   /// builds.
   @visibleForTesting
-  static set debugReduceTransparency(bool value) {
+  static set debugReduceTransparency(final bool value) {
     if (!kDebugMode) return;
     _isListening = true;
     _reduceTransparency.value = value;
@@ -47,14 +47,14 @@ abstract final class MoltenGlassAccessibility {
     _isListening = true;
     if (!runsOnIos) return;
     const MethodChannel channel = MethodChannel(moltenGlassPluginChannelName);
-    channel.setMethodCallHandler((MethodCall call) async {
+    channel.setMethodCallHandler((final MethodCall call) async {
       if (call.method != GlassChannelMethod.accessibilityChanged) return;
       _apply(call.arguments);
     });
     unawaited(_readInitialSettings(channel));
   }
 
-  static Future<void> _readInitialSettings(MethodChannel channel) async {
+  static Future<void> _readInitialSettings(final MethodChannel channel) async {
     try {
       _apply(
         await channel.invokeMethod<Object?>(
@@ -68,7 +68,7 @@ abstract final class MoltenGlassAccessibility {
     }
   }
 
-  static void _apply(Object? arguments) {
+  static void _apply(final Object? arguments) {
     if (arguments is! Map) return;
     final Object? reduceTransparency =
         arguments[GlassChannelKey.reduceTransparency];

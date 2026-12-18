@@ -2,21 +2,20 @@ import 'package:flutter/widgets.dart';
 
 /// The example's colors, named once for every screen.
 abstract final class DemoColors {
+  /// Blue accent on the demo controls.
   static const Color blue = Color(0xFF0A84FF);
+
+  /// Pink accent on the demo controls.
   static const Color pink = Color(0xFFFF2D55);
+
+  /// Opaque white for explicitly colored foregrounds.
   static const Color white = Color(0xFFFFFFFF);
+
+  /// The translucent selected-chip fill.
   static const Color selectedChipTint = Color(0x66FFFFFF);
 
-  /// The app's own color, and the darkest end of the busy page.
+  /// The app's own color, behind the scene.
   static const Color background = Color(0xFF1B1F3B);
-
-  /// White poster type: the subtitle a little softer than the title.
-  static const Color posterSubtitle = Color(0xE6FFFFFF);
-
-  /// The poster patterns drawn over each card's gradient.
-  static const Color posterStripe = Color(0x55FFFFFF);
-  static const Color posterDot = Color(0xCCFFFFFF);
-  static const Color posterChecker = Color(0x40000000);
 
   /// The dimming behind the checks screen's wrapped and disabled cases.
   static const Color wrapperShade = Color(0x33000000);
@@ -24,39 +23,6 @@ abstract final class DemoColors {
 
 /// The gradients the backgrounds are painted with.
 abstract final class DemoGradients {
-  /// The busy page behind the demo and checks screens.
-  static const List<Color> page = <Color>[
-    DemoColors.background,
-    Color(0xFF3A1C71),
-    Color(0xFFD76D77),
-  ];
-
-  static const List<Color> citrus = <Color>[
-    Color(0xFFFF9500),
-    Color(0xFFFFCC00),
-    Color(0xFF34C759),
-  ];
-  static const List<Color> ocean = <Color>[
-    DemoColors.blue,
-    Color(0xFF5AC8FA),
-    Color(0xFF30D5C8),
-  ];
-  static const List<Color> sunset = <Color>[
-    DemoColors.pink,
-    Color(0xFFAF52DE),
-    Color(0xFFFF3B30),
-  ];
-  static const List<Color> forest = <Color>[
-    Color(0xFF1E7B34),
-    Color(0xFF8BC34A),
-    Color(0xFFFFD60A),
-  ];
-  static const List<Color> neon = <Color>[
-    Color(0xFF5E5CE6),
-    Color(0xFFFF375F),
-    Color(0xFF64D2FF),
-  ];
-
   /// The quiet sky of the calm screen.
   static const List<Color> sky = <Color>[
     Color(0xFF8EC5FC),
@@ -113,8 +79,13 @@ abstract final class DemoMetrics {
 
 /// Font sizes shared by the example's screens.
 abstract final class DemoFontSize {
+  /// Body copy inside a surface.
   static const double body = 15;
+
+  /// Text inside mode and filter chips.
   static const double chip = 14;
+
+  /// Captions and secondary text.
   static const double caption = 13;
 }
 

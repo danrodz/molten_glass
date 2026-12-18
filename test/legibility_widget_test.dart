@@ -199,7 +199,7 @@ void main() {
   // Flutter's textContrastGuideline reads a GlassSurface's text, but not a
   // GlassButton's label (merged into the button's semantics node, which it
   // skips), and it passes a label it can't tell apart from the glass. So it
-  // is a check, not the measure: the pixel script on device screenshots is.
+  // is a check, not the measure.
   testWidgets(
     'Flutter\'s contrast guideline: fails off, passes with the layer',
     (WidgetTester tester) async {
@@ -279,8 +279,7 @@ void main() {
     );
     // Light glass: a free label would turn dark with no overlay; this one
     // stays white, so the glass under it is dimmed instead. A second sample
-    // must keep that plan (it used to flip back once the plan's own color
-    // matched the label).
+    // must keep that plan.
     await applySolidSample(tester, const Color(0xFFF4F4F4));
     final GlassLegibilityState first = firstGlassMember(tester).legibilityState;
     await applySolidSample(tester, const Color(0xFFF4F4F4));

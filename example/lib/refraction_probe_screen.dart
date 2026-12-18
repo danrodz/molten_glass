@@ -21,38 +21,48 @@ abstract final class RefractionProbeLayout {
   /// candidate coordinate spaces apart.
   static const Offset viewportOrigin = Offset(40, 150);
 
+  /// The height of the scrollable gradient canvas.
   static const double pageHeight = 1600;
 
   /// The left edge of every row, from the page's left.
   static const double leftMargin = 24;
 
+  /// The lone glass element's top edge.
   static const double loneTop = 420;
+
+  /// The width and height of the lone element.
   static const Size loneSize = Size(150, 64);
 
   /// A group without merging whose last element sits far from its layer's
   /// origin.
   static const double groupTop = 560;
+
+  /// How many elements the unmerged group contains.
   static const int groupCount = 3;
+
+  /// The side length of each square group element.
   static const double groupElementSize = 64;
+
+  /// The empty distance between elements in the unmerged group.
   static const double groupGap = 60;
 
-  /// A merged pair: the second element's band is cut on its left by the
-  /// bridge, so its band's bounds start right of its outline.
+  /// A merged pair with one continuous perimeter.
   static const double mergedTop = 700;
+
+  /// How many elements form the merged pair.
   static const int mergedCount = 2;
+
+  /// The layout gap between the merged elements.
   static const double mergedGap = 8;
+
+  /// The merge distance that connects the pair.
   static const double mergedSpacing = 16;
 }
 
 const int _gradientStops = 13;
 
-/// A page for checking that the imitation's edge band refracts what is
-/// really next to the glass, on whatever backend renders it.
-///
-/// The background's hue encodes x, so the hue inside an element's left and
-/// right edge bands tells which x the band sampled. It holds a lone element,
-/// a group and a merged pair, all inside a scroll view that starts
-/// scrolled. Its screenshot is measured against [RefractionProbeLayout].
+/// Hue encodes horizontal position. Compare cross sections through the
+/// perimeter and neck with an unfiltered row in this scrolled viewport.
 class RefractionProbeScreen extends StatelessWidget {
   /// Creates the probe page.
   const RefractionProbeScreen({required this.renderMode, super.key});
@@ -61,7 +71,7 @@ class RefractionProbeScreen extends StatelessWidget {
   final GlassRenderMode renderMode;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     return Stack(
       children: <Widget>[
         Positioned(
@@ -122,7 +132,7 @@ class RefractionProbeScreen extends StatelessWidget {
     );
   }
 
-  List<Widget> _buildCircles(int count) {
+  List<Widget> _buildCircles(final int count) {
     return <Widget>[
       for (int index = 0; index < count; index++)
         _buildProbeSurface(
@@ -135,8 +145,8 @@ class RefractionProbeScreen extends StatelessWidget {
   }
 
   Widget _buildProbeSurface(
-    GlassShape shape, {
-    Widget child = const SizedBox.expand(),
+    final GlassShape shape, {
+    final Widget child = const SizedBox.expand(),
   }) {
     return GlassSurface(
       renderMode: renderMode,
@@ -151,7 +161,7 @@ class _HueByPositionBackground extends StatelessWidget {
   const _HueByPositionBackground();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     const double hueRange =
         RefractionProbeLayout.endHue - RefractionProbeLayout.startHue;
     return DecoratedBox(

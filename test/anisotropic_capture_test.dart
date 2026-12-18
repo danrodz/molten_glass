@@ -13,7 +13,7 @@ const Offset _glassAt = Offset(100, 300);
 
 void main() {
   for (final double drawnScale in <double>[1, 0.5, 2]) {
-    testWidgets('scaled layer $drawnScale', (WidgetTester tester) async {
+    testWidgets('scaled layer $drawnScale', (final WidgetTester tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = _screen;
       addTearDown(tester.view.reset);
@@ -24,9 +24,10 @@ void main() {
             children: <Widget>[
               // Top half dark, bottom half light: where the planner reads
               // matters.
-              Positioned.fill(
+              const Positioned.fill(
                 child: Column(
-                  children: const <Widget>[
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
                     Expanded(child: ColoredBox(color: Color(0xFF101018))),
                     Expanded(child: ColoredBox(color: Color(0xFFF4F4F4))),
                   ],
@@ -40,7 +41,7 @@ void main() {
                   scaleY: 1,
                   alignment: Alignment.topLeft,
                   child: GlassButton(
-                    renderMode: GlassRenderMode.imitation,
+                    renderMode: GlassRenderMode.flutter,
                     onPressed: () {},
                     child: const SizedBox(width: 240, height: 120),
                   ),
@@ -53,7 +54,7 @@ void main() {
       final RenderGlassLayer layer = tester
           .renderObjectList<RenderGlassLayer>(
             find.byWidgetPredicate(
-              (Widget w) =>
+              (final Widget w) =>
                   w.runtimeType.toString() == '_GlassLayerRenderWidget',
             ),
           )

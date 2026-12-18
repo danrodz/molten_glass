@@ -23,7 +23,7 @@ class DemoTabBar extends StatelessWidget {
   final GlassRenderMode renderMode;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     return GlassGroup(
       renderMode: renderMode,
       gap: DemoMetrics.rowSpacing,

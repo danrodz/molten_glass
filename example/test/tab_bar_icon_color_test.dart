@@ -69,7 +69,7 @@ void main() {
       WidgetsApp(
         color: const Color(0xFFFFFFFF),
         builder: (BuildContext context, Widget? child) =>
-            const CalmScreen(renderMode: GlassRenderMode.imitation),
+            const CalmScreen(renderMode: GlassRenderMode.flutter),
       ),
     );
     _expectGlassLabelColors(_tabBarIconColors(tester));

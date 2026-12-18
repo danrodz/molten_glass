@@ -18,7 +18,7 @@ abstract final class GlassLegibilityTesting {
   @visibleForTesting
   static Future<void> sampleNow() async {
     final List<RenderGlassLayer> layers = <RenderGlassLayer>[];
-    void visit(RenderObject node) {
+    void visit(final RenderObject node) {
       if (node is RenderGlassLayer) layers.add(node);
       node.visitChildren(visit);
     }
@@ -26,8 +26,8 @@ abstract final class GlassLegibilityTesting {
     for (final RenderView view in RendererBinding.instance.renderViews) {
       visit(view);
     }
-    for (final RenderGlassLayer layer in layers) {
-      await layer.controller.sampleLegibilityNow();
-    }
+    await Future.wait(
+      layers.map((final layer) => layer.controller.sampleLegibilityNow()),
+    );
   }
 }

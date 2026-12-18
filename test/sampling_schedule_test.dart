@@ -46,8 +46,8 @@ void main() {
     FakeIosPlatformViews platformViews,
   ) async {
     // At half a pixel per point the thin dark refraction beside a label
-    // averaged away and a label measured 4.48:1 on screen while planned at
-    // 4.85:1.
+    // averages away, and the plan would expect more contrast than the screen
+    // shows.
     platformViews.answerSolid(lightGlassGrey);
     await tester.pumpWidget(_button());
     await sampleTimesOver(

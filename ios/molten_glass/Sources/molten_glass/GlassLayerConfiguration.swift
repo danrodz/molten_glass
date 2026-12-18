@@ -9,6 +9,7 @@ struct GlassShapeConfiguration: Equatable {
   let cornerRadius: CGFloat
   let style: GlassChannelStyle
   let tintARGB: Int64?
+  let pressLight: [CGFloat]?
   let isInteractive: Bool
   let isTappable: Bool
   /// The visible part of the layer when something on the Flutter side (a
@@ -27,6 +28,12 @@ struct GlassShapeConfiguration: Equatable {
       (dictionary[GlassChannelKey.style] as? String).flatMap(GlassChannelStyle.init(rawValue:))
       ?? .regular
     tintARGB = (dictionary[GlassChannelKey.tint] as? NSNumber)?.int64Value
+    let light = (dictionary[GlassChannelKey.pressLight] as? [NSNumber])?.map { CGFloat($0.doubleValue) }
+    if let light, light.count == 3, light.allSatisfy({ $0.isFinite }) {
+      pressLight = light
+    } else {
+      pressLight = nil
+    }
     isInteractive = (dictionary[GlassChannelKey.interactive] as? NSNumber)?.boolValue ?? false
     isTappable = (dictionary[GlassChannelKey.tappable] as? NSNumber)?.boolValue ?? false
     visibleClip = CGRect(channelMap: dictionary[GlassChannelKey.clip])

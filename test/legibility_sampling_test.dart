@@ -19,9 +19,9 @@ final Duration _waitForTimedSample =
     legibilityIdleSampleInterval + legibilitySettleTime + _slack;
 // The pixel read-back a sample starts finishes on the real clock.
 const Duration _readBackTime = Duration(milliseconds: 300);
-// Rounds of [_firstSamples] after which sampling waits its longest: one
+// Intervals of [_firstSamples] after which sampling waits its longest: one
 // per back-off step from the short interval to the idle one, and one more.
-final int _idleRounds = _backOffSteps() + 1;
+final int _idleIntervals = _backOffSteps() + 1;
 
 int _backOffSteps() {
   int steps = 0;
@@ -109,7 +109,7 @@ void main() {
     );
     await tester.pumpWidget(withContrast(false));
     // Long enough for the sampling to back off to its idle pace.
-    for (int round = 0; round < _idleRounds; round++) {
+    for (int interval = 0; interval < _idleIntervals; interval++) {
       await _runSampling(tester, _firstSamples);
     }
     await tester.pumpWidget(withContrast(true));

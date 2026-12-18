@@ -27,7 +27,7 @@ const double luminanceGreenWeight = 0.7152;
 const double luminanceBlueWeight = 0.0722;
 
 /// The relative luminance of an sRGB channel value in 0..1, linearized.
-double _linearize(double channel) {
+double _linearize(final double channel) {
   if (channel <= _linearSegmentEnd) return channel / _linearSegmentSlope;
   return math
       .pow((channel + _gammaOffset) / (1 + _gammaOffset), _gamma)
@@ -35,14 +35,17 @@ double _linearize(double channel) {
 }
 
 /// WCAG relative luminance of [color] (alpha ignored).
-double relativeLuminance(Color color) {
+double relativeLuminance(final Color color) {
   return luminanceRedWeight * _linearize(color.r) +
       luminanceGreenWeight * _linearize(color.g) +
       luminanceBlueWeight * _linearize(color.b);
 }
 
 /// WCAG contrast ratio between two relative luminances, 1 to 21.
-double contrastRatio(double firstLuminance, double secondLuminance) {
+double contrastRatio(
+  final double firstLuminance,
+  final double secondLuminance,
+) {
   final double lighter = math.max(firstLuminance, secondLuminance);
   final double darker = math.min(firstLuminance, secondLuminance);
   return (lighter + _contrastFlare) / (darker + _contrastFlare);
@@ -50,7 +53,11 @@ double contrastRatio(double firstLuminance, double secondLuminance) {
 
 /// [base] with [overlay] composited over it at [opacity], in sRGB, the way
 /// an overlay is painted.
-Color compositeOver(Color base, Color overlay, double opacity) {
+Color compositeOver(
+  final Color base,
+  final Color overlay,
+  final double opacity,
+) {
   return Color.from(
     alpha: 1,
     red: base.r + (overlay.r - base.r) * opacity,

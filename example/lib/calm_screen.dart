@@ -23,7 +23,7 @@ class CalmScreen extends StatelessWidget {
   final GlassRenderMode renderMode;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(

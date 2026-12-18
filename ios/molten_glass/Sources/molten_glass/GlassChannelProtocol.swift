@@ -30,6 +30,19 @@ enum GlassChannelStyle: String {
   case clear = "clear"
 }
 
+enum GlassChannelInterfaceStyle: String {
+  case light = "light"
+  case dark = "dark"
+
+  init?(_ style: UIUserInterfaceStyle) {
+    switch style {
+    case .light: self = .light
+    case .dark: self = .dark
+    default: return nil
+    }
+  }
+}
+
 /// Colors travel as Dart's 32-bit ARGB (`Color.toARGB32()`).
 enum GlassChannelColor {
   static let alphaShift: Int64 = 24
@@ -76,10 +89,16 @@ extension CGRect {
   }
 }
 
+enum GlassPresentationMethod {
+  static let waitForDisplay = "waitForDisplay"
+}
+
 enum GlassChannelMethod {
+  static let waitForMaterial = "waitForMaterial"
   static let update = "update"
   static let sample = "sample"
   static let pressChanged = "pressChanged"
+  static let materialTraitChanged = "materialTraitChanged"
   static let tap = "tap"
   static let isGlassEffectAvailable = "isGlassEffectAvailable"
   static let accessibilitySettings = "accessibilitySettings"
@@ -95,7 +114,12 @@ enum GlassChannelKey {
   static let shape = "shape"
   static let cornerRadius = "cornerRadius"
   static let style = "style"
+  static let interfaceStyle = "interfaceStyle"
+  static let appearance = "appearance"
+  static let eventMicros = "eventMicros"
+  static let initial = "initial"
   static let tint = "tint"
+  static let pressLight = "pressLight"
   static let interactive = "interactive"
   static let tappable = "tappable"
   static let clip = "clip"

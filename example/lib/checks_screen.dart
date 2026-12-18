@@ -38,6 +38,7 @@ class GlassChecksScreen extends StatefulWidget {
   const GlassChecksScreen({
     required this.renderMode,
     required this.onBack,
+    this.onCustomize,
     super.key,
   });
 
@@ -46,6 +47,9 @@ class GlassChecksScreen extends StatefulWidget {
 
   /// Leaves the screen.
   final VoidCallback onBack;
+
+  /// Opens the material editor.
+  final VoidCallback? onCustomize;
 
   @override
   State<GlassChecksScreen> createState() => _GlassChecksScreenState();
@@ -63,16 +67,16 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
     super.dispose();
   }
 
-  void _count(_TapTarget target) {
+  void _count(final _TapTarget target) {
     setState(() => _tapCounts[target] = (_tapCounts[target] ?? 0) + 1);
   }
 
-  String _countLabel(_TapTarget target) {
+  String _countLabel(final _TapTarget target) {
     return '${target.name}: ${_tapCounts[target] ?? 0}';
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     final GlassRenderMode mode = widget.renderMode;
     return Stack(
       children: <Widget>[
@@ -90,7 +94,10 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
                   onPressed: widget.onBack,
                   child: const Text('Back'),
                 ),
-                const Caption('Chips in a scroll view (first one cut off)'),
+                if (_wrapChips)
+                  const Caption('Chips')
+                else
+                  const Caption('Chips in a scroll view (first one cut off)'),
                 _buildChipRow(mode),
                 Caption(_countLabel(_TapTarget.chips), bold: false),
                 const Caption('Regular and clear, merged'),
@@ -101,6 +108,12 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
                 _buildCoveredButton(mode),
                 const Caption('Disabled button over a tappable area'),
                 _buildDisabledOverTappable(mode),
+                if (widget.onCustomize != null)
+                  GlassButton(
+                    renderMode: mode,
+                    onPressed: widget.onCustomize,
+                    child: const Text('Customize glass'),
+                  ),
               ],
             ),
           ),
@@ -109,31 +122,37 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
     );
   }
 
-  Widget _buildChipRow(GlassRenderMode mode) {
+  bool get _wrapChips => MediaQuery.textScalerOf(context).scale(16) > 16;
+
+  Widget _buildChipRow(final GlassRenderMode mode) {
+    final chips = <Widget>[
+      for (int index = 0; index < _chipCount; index++)
+        GlassButton(
+          adaptiveLegibility: exampleLegibility,
+          onPressed: () => _count(_TapTarget.chips),
+          child: Text('Chip $index'),
+        ),
+    ];
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _chipRowMinimumHeight),
       child: GlassGroup.custom(
         renderMode: mode,
-        child: SingleChildScrollView(
-          controller: _chipScrollController,
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            spacing: DemoMetrics.itemSpacing,
-            children: <Widget>[
-              for (int index = 0; index < _chipCount; index++)
-                GlassButton(
-                  adaptiveLegibility: exampleLegibility,
-                  onPressed: () => _count(_TapTarget.chips),
-                  child: Text('Chip $index'),
-                ),
-            ],
-          ),
-        ),
+        child: _wrapChips
+            ? Wrap(
+                spacing: DemoMetrics.itemSpacing,
+                runSpacing: DemoMetrics.itemSpacing,
+                children: chips,
+              )
+            : SingleChildScrollView(
+                controller: _chipScrollController,
+                scrollDirection: Axis.horizontal,
+                child: Row(spacing: DemoMetrics.itemSpacing, children: chips),
+              ),
       ),
     );
   }
 
-  Widget _buildMergedStyles(GlassRenderMode mode) {
+  Widget _buildMergedStyles(final GlassRenderMode mode) {
     return GlassGroup.custom(
       renderMode: mode,
       child: const Wrap(
@@ -156,7 +175,7 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
     );
   }
 
-  Widget _buildWrappedButton(GlassRenderMode mode) {
+  Widget _buildWrappedButton(final GlassRenderMode mode) {
     return GlassGroup.custom(
       renderMode: mode,
       child: Container(
@@ -171,7 +190,7 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
     );
   }
 
-  Widget _buildCoveredButton(GlassRenderMode mode) {
+  Widget _buildCoveredButton(final GlassRenderMode mode) {
     return GlassGroup.custom(
       renderMode: mode,
       // The button sizes the stack (it grows with the text); the plain glass
@@ -201,7 +220,7 @@ class _GlassChecksScreenState extends State<GlassChecksScreen> {
     );
   }
 
-  Widget _buildDisabledOverTappable(GlassRenderMode mode) {
+  Widget _buildDisabledOverTappable(final GlassRenderMode mode) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _count(_TapTarget.behind),

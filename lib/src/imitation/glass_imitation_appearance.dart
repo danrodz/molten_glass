@@ -3,11 +3,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../color_math.dart';
+import '../glass_look.dart';
 import '../glass_style.dart';
-
-/// The smallest scale the refraction band may use, so tiny shapes don't pull
-/// content from absurdly far away.
-const double minimumRefractionScale = 0.55;
 
 // Color-matrix offsets are in 0..255 channel units; colors here are 0..1.
 const double _channelUnits = 255;
@@ -16,168 +13,118 @@ const double _channelUnits = 255;
 const int _matrixRowLength = 5;
 const int _matrixOffsetColumn = 4;
 
-// The soft edge light is dimmer on the shaded side than the rim is.
-const double _edgeGlowShadeFactor = 0.55;
-
 // A Gaussian blur reads this many sigmas out before its weight is negligible.
 const double _blurExtentInSigmas = 3;
 
-/// The numbers that make the Flutter imitation read as Apple's glass, one set
-/// per [GlassStyle]. Tuned by eye on the example screen, then compared side
-/// by side with Apple's glass on the iOS simulator.
+/// A prefiltered image for a single piece. Coordinates stay relative to
+/// the full outline, even when the viewport clips the piece.
+abstract interface class GlassImageBackdrop {
+  /// The same color transform used to prepare the image.
+  GlassImitationAppearance get appearance;
+
+  /// Maximum texture displacement in logical pixels.
+  double get displacement;
+
+  /// Draw the filtered image inside the caller's clip.
+  void paint(final Canvas canvas, final RRect outline);
+}
+
+/// Filter, tint and lighting parameters shared with the contrast planner.
 @immutable
 class GlassImitationAppearance {
-  /// Creates a set of imitation parameters.
-  const GlassImitationAppearance({
-    required this.backdropBlurSigma,
-    required this.backdropSaturation,
-    required this.backdropBrightnessOffset,
-    required this.baseFillColor,
-    required this.topSheenOpacity,
-    required this.tintStrength,
-    required this.refractionBandWidth,
-    required this.refractionStrength,
-    required this.refractionBlurSigma,
-    required this.edgeGlowOpacity,
-    required this.edgeGlowWidth,
-    required this.edgeGlowBlurSigma,
-    required this.rimLightOpacity,
-    required this.rimShadeOpacity,
-    required this.rimWidth,
-    required this.shadowOpacity,
-    required this.shadowBlurSigma,
-    required this.pressHighlightOpacity,
-  });
+  /// The painter's view of a [GlassLook]: every number comes from the look,
+  /// so two appearances are equal exactly when their looks are.
+  const GlassImitationAppearance({this.look = GlassLook.regular});
+
+  /// Stock values reuse the original shared instances.
+  factory GlassImitationAppearance.fromLook(final GlassLook look) {
+    if (look == GlassLook.regular) return regular;
+    if (look == GlassLook.classicClear) return clear;
+    return GlassImitationAppearance(look: look);
+  }
+
+  /// Optical settings of this frame.
+  final GlassLook look;
+
+  @override
+  bool operator ==(final Object other) =>
+      other is GlassImitationAppearance && look == other.look;
+  @override
+  int get hashCode => look.hashCode;
 
   /// Blur applied to what is behind the glass.
-  final double backdropBlurSigma;
+  double get backdropBlurSigma => look.blur;
 
   /// Saturation boost of what is behind (1 keeps it unchanged).
-  final double backdropSaturation;
+  double get backdropSaturation => look.saturation;
+
+  /// Change only the saturation, retaining the material's other settings.
+  GlassImitationAppearance withSaturation(final double saturation) =>
+      GlassImitationAppearance(look: look.copyWith(saturation: saturation));
 
   /// Brightness added to what is behind, in 0..255 channel units.
-  final double backdropBrightnessOffset;
+  double get backdropBrightnessOffset =>
+      look.brightness + look.lift * _channelUnits;
 
   /// The milky layer the glass adds on top of the blurred backdrop.
-  final Color baseFillColor;
-
-  /// Opacity of the light falling on the top half of the glass.
-  final double topSheenOpacity;
+  Color get baseFillColor => look.fill;
 
   /// How much of a tint's own opacity is applied as colored glass.
-  final double tintStrength;
-
-  /// Width of the band along the edge where the backdrop is bent inward.
-  final double refractionBandWidth;
-
-  /// How far, in multiples of [refractionBandWidth], the edge band reaches out
-  /// for the content it shows.
-  final double refractionStrength;
-
-  /// Blur inside the refraction band.
-  final double refractionBlurSigma;
-
-  /// Opacity of the soft light along the inside of the edge (glass thickness).
-  final double edgeGlowOpacity;
-
-  /// Width of that soft edge light.
-  final double edgeGlowWidth;
-
-  /// Softness of that edge light.
-  final double edgeGlowBlurSigma;
+  double get tintStrength => look.tintStrength;
 
   /// Opacity of the specular rim where the light hits (top left).
-  final double rimLightOpacity;
+  double get rimLightOpacity => look.rimLight;
 
   /// Opacity of the rim on the far side (bottom right).
-  final double rimShadeOpacity;
+  double get rimShadeOpacity => look.rimShade;
 
   /// Width of the specular rim.
-  final double rimWidth;
-
-  /// Opacity of the soft shadow around the glass.
-  final double shadowOpacity;
-
-  /// Softness of that shadow.
-  final double shadowBlurSigma;
+  double get rimWidth => look.rimWidth;
 
   /// Extra brightness while an interactive element is pressed.
-  final double pressHighlightOpacity;
+  double get pressHighlightOpacity => look.pressGlow;
 
   /// Apple's regular glass: frosted, a little milky and a little calmer
   /// than what is behind it.
-  static const GlassImitationAppearance regular = GlassImitationAppearance(
-    backdropBlurSigma: 9,
-    // Below 1: what's behind reads calmer inside the glass than outside, as
-    // Apple's material does. Above 1, busy content turns neon.
-    backdropSaturation: 0.9,
-    backdropBrightnessOffset: 10,
-    baseFillColor: Color(0x40FFFFFF),
-    topSheenOpacity: 0.1,
-    tintStrength: 0.62,
-    refractionBandWidth: 9,
-    refractionStrength: 1.2,
-    refractionBlurSigma: 3,
-    edgeGlowOpacity: 0.3,
-    edgeGlowWidth: 5,
-    edgeGlowBlurSigma: 3,
-    rimLightOpacity: 0.7,
-    rimShadeOpacity: 0.35,
-    rimWidth: 1.2,
-    shadowOpacity: 0.12,
-    shadowBlurSigma: 9,
-    pressHighlightOpacity: 0.16,
-  );
+  static const GlassImitationAppearance regular = GlassImitationAppearance();
 
-  /// Apple's clear glass: barely blurred, the content behind stays readable.
+  /// The Classic Clear look, with a light veil over the blur.
   static const GlassImitationAppearance clear = GlassImitationAppearance(
-    backdropBlurSigma: 2,
-    backdropSaturation: 0.95,
-    backdropBrightnessOffset: 4,
-    baseFillColor: Color(0x14FFFFFF),
-    topSheenOpacity: 0.07,
-    tintStrength: 0.38,
-    refractionBandWidth: 10,
-    refractionStrength: 1.3,
-    refractionBlurSigma: 0.8,
-    edgeGlowOpacity: 0.28,
-    edgeGlowWidth: 4,
-    edgeGlowBlurSigma: 2.5,
-    rimLightOpacity: 0.65,
-    rimShadeOpacity: 0.3,
-    rimWidth: 1.1,
-    shadowOpacity: 0.08,
-    shadowBlurSigma: 8,
-    pressHighlightOpacity: 0.12,
+    look: GlassLook.classicClear,
   );
 
-  /// The tint as painted above the milky fill, before sheen and edge light.
-  Color tintColor(Color tint) {
+  /// The tint as painted above the milky fill, before the rim.
+  Color tintColor(final Color tint) {
     return tint.withValues(alpha: tint.a * tintStrength);
   }
 
   /// How this glass shows a flat [backdrop] after the color filter, fill
   /// and tint. An even backdrop needs no spatial blur or refraction.
-  Color glassColorOver(Color backdrop, {Color? tint}) {
+  Color glassColorOver(final Color backdrop, {final Color? tint}) {
+    const int blueColumn = 2;
+    const int blueRow = 2;
+    const double minimumChannel = 0;
+    const double maximumChannel = 1;
     final List<double> matrix = saturationMatrix(
       backdropSaturation,
       backdropBrightnessOffset,
+      gain: look.gain,
     );
-    double channel(int row) {
+    double channel(final int row) {
       final int start = row * _matrixRowLength;
       final double value =
           matrix[start] * backdrop.r +
           matrix[start + 1] * backdrop.g +
-          matrix[start + 2] * backdrop.b +
+          matrix[start + blueColumn] * backdrop.b +
           matrix[start + _matrixOffsetColumn] / _channelUnits;
-      return value.clamp(0.0, 1.0);
+      return value.clamp(minimumChannel, maximumChannel);
     }
 
     final Color lifted = Color.from(
       alpha: 1,
       red: channel(0),
       green: channel(1),
-      blue: channel(2),
+      blue: channel(blueRow),
     );
     final Color filled = compositeOver(
       lifted,
@@ -189,53 +136,19 @@ class GlassImitationAppearance {
     return compositeOver(filled, overlay.withValues(alpha: 1), overlay.a);
   }
 
-  /// The soft edge light's opacity on the shaded side (bottom right).
-  double get edgeGlowShadeOpacity => edgeGlowOpacity * _edgeGlowShadeFactor;
-
-  /// How this glass shows a flat [backdrop] within its edge glow, the band
-  /// a label close to the edge sits in. Estimate the dimmer background and
-  /// the bright side with the top sheen.
-  List<Color> glassColorsNearEdgeOver(Color backdrop, {Color? tint}) {
+  /// Bound the body and the brightest rim at a tight label.
+  List<Color> glassColorsNearEdgeOver(
+    final Color backdrop, {
+    final Color? tint,
+  }) {
     final Color glass = glassColorOver(backdrop, tint: tint);
-    // Allow for the glow to fade before it reaches the glyphs. A dark tint
-    // can make the unlit body much darker than the shaded edge.
-    final double lowerGlow = tint == null || tint.a == 0
-        ? edgeGlowShadeOpacity
-        : 0;
-    return <Color>[
-      compositeOver(glass, opaqueWhite, lowerGlow),
-      compositeOver(glass, opaqueWhite, edgeGlowOpacity + topSheenOpacity),
-    ];
+    return <Color>[glass, compositeOver(glass, opaqueWhite, rimLightOpacity)];
   }
 
-  /// How far the edge band reaches into the glass, in logical pixels.
-  double get refractionReach => refractionBandWidth * refractionStrength;
+  /// Blur support outside the clip, in logical pixels.
+  double get backdropReachOutside => _blurExtentInSigmas * backdropBlurSigma;
 
-  /// The scale the edge band shrinks the backdrop by, toward the center, on
-  /// an element [halfSize] across from center to edge along one axis.
-  double refractionScaleFor(double halfSize) {
-    return (1 - refractionReach / halfSize).clamp(minimumRefractionScale, 1.0);
-  }
-
-  /// How far outside the glass its backdrop is read from, in logical
-  /// pixels: the body's blur, or the edge band's farthest pull plus its blur,
-  /// whichever is further. The band pulls farthest on the smallest element
-  /// whose scale reaches [minimumRefractionScale].
-  double get backdropReachOutside {
-    // A band on half-size h shows the backdrop at h / scale, so it pulls
-    // h * (1 / scale - 1) from outside; that grows as h shrinks until the
-    // scale reaches its minimum.
-    final double smallestUnclampedHalfSize =
-        refractionReach / (1 - minimumRefractionScale);
-    final double bandPull =
-        smallestUnclampedHalfSize *
-            (1 / refractionScaleFor(smallestUnclampedHalfSize) - 1) +
-        _blurExtentInSigmas * refractionBlurSigma;
-    final double bodyPull = _blurExtentInSigmas * backdropBlurSigma;
-    return bandPull > bodyPull ? bandPull : bodyPull;
-  }
-
-  /// The farthest any style reads its backdrop from outside the glass.
+  /// Largest sampling margin across both materials.
   static double get maximumBackdropReachOutside {
     double farthest = 0;
     for (final GlassStyle style in GlassStyle.values) {
@@ -246,29 +159,34 @@ class GlassImitationAppearance {
   }
 
   /// The appearance for [style].
-  static GlassImitationAppearance forStyle(GlassStyle style) {
+  static GlassImitationAppearance forStyle(final GlassStyle style) {
     switch (style) {
       case GlassStyle.regular:
         return regular;
       case GlassStyle.clear:
-        return clear;
+        return GlassImitationAppearance.fromLook(GlassLook.clear);
     }
   }
 
   /// The saturation and brightness lift applied to everything seen through
-  /// the glass, body and edge band alike, so the two can't drift apart.
+  /// the glass, including the neck of a joined group.
   ColorFilter get backdropColorFilter {
     return ColorFilter.matrix(
-      saturationMatrix(backdropSaturation, backdropBrightnessOffset),
+      saturationMatrix(
+        backdropSaturation,
+        backdropBrightnessOffset,
+        gain: look.gain,
+      ),
     );
   }
 
-  /// The filter applied to the backdrop of the glass body: blur first, then
-  /// [backdropColorFilter].
+  /// Blur last. With color outside the blur, Impeller enlarges the small
+  /// blur with nearest sampling, leaving blocks (Flutter #196725).
   ImageFilter get backdropFilter {
+    if (backdropBlurSigma == 0) return backdropColorFilter;
     return ImageFilter.compose(
-      outer: backdropColorFilter,
-      inner: ImageFilter.blur(
+      inner: backdropColorFilter,
+      outer: ImageFilter.blur(
         sigmaX: backdropBlurSigma,
         sigmaY: backdropBlurSigma,
       ),
@@ -278,16 +196,23 @@ class GlassImitationAppearance {
 
 /// A 5x4 color matrix that scales saturation by [saturation] and adds
 /// [brightnessOffset] to every color channel.
-List<double> saturationMatrix(double saturation, double brightnessOffset) {
-  final double inverse = 1 - saturation;
+List<double> saturationMatrix(
+  final double saturation,
+  final double brightnessOffset, {
+  final double gain = 1,
+}) {
+  // Scale brightness and the color remaining after removing brightness
+  // independently. Both are in encoded RGB, before contrast conversion.
+  final double inverse = gain - saturation;
+  final primary = saturation;
   final double red = inverse * luminanceRedWeight;
   final double green = inverse * luminanceGreenWeight;
   final double blue = inverse * luminanceBlueWeight;
   // Rows are _matrixRowLength long; the offset sits at _matrixOffsetColumn.
   return <double>[
-    red + saturation, green, blue, 0, brightnessOffset, //
-    red, green + saturation, blue, 0, brightnessOffset, //
-    red, green, blue + saturation, 0, brightnessOffset, //
+    red + primary, green, blue, 0, brightnessOffset, //
+    red, green + primary, blue, 0, brightnessOffset, //
+    red, green, blue + primary, 0, brightnessOffset, //
     0, 0, 0, 1, 0, //
   ];
 }

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'glass_element.dart';
 import 'glass_shape.dart';
+import 'glass_look.dart';
 import 'glass_style.dart';
 
 /// The corner radius of a [GlassSurface] when no shape is given.
@@ -10,7 +11,7 @@ const double defaultGlassSurfaceCornerRadius = 24;
 /// A piece of Liquid Glass with [child] drawn on top.
 ///
 /// On iOS 26 and later this is Apple's `UIGlassEffect` in a
-/// `UIVisualEffectView`; elsewhere it is a Flutter imitation driven by the
+/// `UIVisualEffectView`; elsewhere it is a Flutter renderer driven by the
 /// same parameters.
 ///
 /// The glass takes the size of [child] (plus [padding]). Inside a
@@ -28,6 +29,7 @@ class GlassSurface extends StatelessWidget {
       cornerRadius: defaultGlassSurfaceCornerRadius,
     ),
     this.style = GlassStyle.regular,
+    this.look,
     this.tint,
     this.interactive = false,
     this.padding = EdgeInsets.zero,
@@ -43,8 +45,13 @@ class GlassSurface extends StatelessWidget {
   /// The glass outline: capsule, circle or rounded rectangle.
   final GlassShape shape;
 
-  /// Regular (blurred, legible) or clear (see-through) glass.
+  /// Regular (blurred, legible) or clear (see-through) glass. A [look], or
+  /// one set around it with [GlassLook.scope], decides the material
+  /// instead, its style included.
   final GlassStyle style;
+
+  /// Overrides the nearest group or app look, including its base style.
+  final GlassLook? look;
 
   /// Colors the glass, like `UIGlassEffect.tintColor`. The color's opacity
   /// sets how strongly it tints.
@@ -66,15 +73,16 @@ class GlassSurface extends StatelessWidget {
   final Color? foregroundColor;
 
   /// Whether the label color and a dim or lift of the glass under it adapt
-  /// to what is actually behind, so text keeps WCAG AA contrast. On by
+  /// to what is actually behind, aiming for WCAG AA contrast. On by
   /// default; off leaves the inherited text color and the glass as is.
   final bool adaptiveLegibility;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     return GlassElement(
       shape: shape,
       style: style,
+      look: look,
       tint: tint,
       interactive: interactive,
       renderMode: renderMode,

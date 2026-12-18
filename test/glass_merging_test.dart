@@ -5,7 +5,7 @@ import 'package:molten_glass/molten_glass.dart';
 import 'package:molten_glass/src/glass_member_geometry.dart';
 import 'package:molten_glass/src/imitation/glass_merging.dart';
 
-GlassMemberGeometry _circleAt(int identifier, double left) {
+GlassMemberGeometry _circleAt(final int identifier, final double left) {
   return GlassMemberGeometry(
     identifier: identifier,
     bounds: Rect.fromLTWH(left, 0, 44, 44),
@@ -34,10 +34,10 @@ void main() {
     );
   });
 
-  test('elements merge below the spacing and stay apart above it', () {
+  test('a close pair merges while a distant neighbor stays apart', () {
     final List<GlassMemberGeometry> members = <GlassMemberGeometry>[
       _circleAt(1, 0),
-      _circleAt(2, 54),
+      _circleAt(2, 50),
       _circleAt(3, 200),
     ];
     final List<List<int>> clusters = buildGlassClusters(members, 16);
@@ -47,15 +47,16 @@ void main() {
     ]);
   });
 
-  test('the merge threshold is exactly the spacing, exclusive', () {
-    List<List<int>> clustersAtGap(double gap) {
+  test('a 10 point gap stays open at spacing 16', () {
+    List<List<int>> clustersAtGap(final double gap) {
       return buildGlassClusters(<GlassMemberGeometry>[
         _circleAt(1, 0),
         _circleAt(2, 44 + gap),
       ], 16);
     }
 
-    expect(clustersAtGap(15.9), hasLength(1));
+    expect(clustersAtGap(8), hasLength(1));
+    expect(clustersAtGap(10), hasLength(2));
     expect(clustersAtGap(16), hasLength(2));
     expect(clustersAtGap(20), hasLength(2));
     expect(clustersAtGap(31), hasLength(2));
@@ -72,8 +73,8 @@ void main() {
   test('merging is transitive along a row', () {
     final List<GlassMemberGeometry> members = <GlassMemberGeometry>[
       _circleAt(1, 0),
-      _circleAt(2, 50),
-      _circleAt(3, 100),
+      _circleAt(2, 48),
+      _circleAt(3, 96),
     ];
     expect(buildGlassClusters(members, 10), hasLength(1));
   });
@@ -98,7 +99,7 @@ void main() {
       const Rect.fromLTWH(0, 0, 44, 44),
       const Radius.circular(22),
     );
-    double neckHeightAtGap(double gap) {
+    double neckHeightAtGap(final double gap) {
       final Path bridge = buildMergeBridge(
         left,
         left.shift(Offset(44 + gap, 0)),
@@ -115,6 +116,6 @@ void main() {
       return bottom - top;
     }
 
-    expect(neckHeightAtGap(2), greaterThan(neckHeightAtGap(15)));
+    expect(neckHeightAtGap(2), greaterThan(neckHeightAtGap(9)));
   });
 }

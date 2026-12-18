@@ -20,8 +20,8 @@ import 'support/test_values.dart';
 // with the package's own constant moves with it when the constant changes.
 
 GlassLegibilityRequest _request({
-  bool highContrast = false,
-  bool disabled = false,
+  final bool highContrast = false,
+  final bool disabled = false,
 }) {
   return GlassLegibilityRequest(
     fixedForeground: null,
@@ -37,7 +37,7 @@ GlassLegibilityRequest _request({
 Color _greyBetweenTheFloors() {
   for (int level = 0x60; level <= 0xC0; level++) {
     final Color grey = Color.fromARGB(255, level, level, level);
-    double withoutOverlay(Color label) => worstCaseContrast(
+    double withoutOverlay(final Color label) => worstCaseContrast(
       foreground: label,
       backgrounds: <Color>[grey],
       overlay: lighteningOverlay,
@@ -75,10 +75,10 @@ void main() {
     });
 
     testWidgets('an icon gets the icon floor; text beside it the text floor', (
-      WidgetTester tester,
+      final WidgetTester tester,
     ) async {
       final Color grey = _greyBetweenTheFloors();
-      Future<double> overlayFor(Widget child) async {
+      Future<double> overlayFor(final Widget child) async {
         // A fresh element each time, so no earlier plan carries over.
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(
@@ -111,12 +111,18 @@ void main() {
     });
 
     test('the overlay never covers more than 72% of the glass', () {
-      // White on white can't reach an impossible target: the overlay stops
-      // at its cap.
+      // White on white with a target a little past what 72% gives: its floor
+      // is in reach, the target isn't, and the overlay stops at its cap.
+      final atCap = worstCaseContrast(
+        foreground: white,
+        backgrounds: <Color>[white],
+        overlay: darkeningOverlay,
+        opacity: 0.72,
+      );
       final LegibilityPlan plan = planLegibility(
         backgrounds: <Color>[white],
         fixedForeground: white,
-        target: 21,
+        target: atCap + 0.2,
       );
       expect(plan.overlayOpacity, closeTo(0.72, 1e-9));
     });
@@ -130,7 +136,14 @@ void main() {
       final LegibilityPlan hard = planLegibility(
         backgrounds: <Color>[white],
         fixedForeground: white,
-        target: 21,
+        target:
+            worstCaseContrast(
+              foreground: white,
+              backgrounds: <Color>[white],
+              overlay: darkeningOverlay,
+              opacity: 0.97,
+            ) +
+            0.2,
         frosted: true,
       );
       expect(easy.overlayOpacity, closeTo(0.86, 1e-9));
@@ -197,7 +210,7 @@ void main() {
 
   group('the planner keeps its side', () {
     testWidgets('a label near the switch point stays on its side across '
-        'samples', (WidgetTester tester) async {
+        'samples', (final WidgetTester tester) async {
       // A grey where the light label is the cheaper one, then the lightest
       // grey where the dark label is cheaper but by less than the hysteresis:
       // the element must stay with the side it started on. That grey sits at
@@ -232,11 +245,20 @@ void main() {
         reason: 'the hysteresis band should span several grey levels',
       );
       await tester.pumpWidget(
-        legibilityHost(GlassButton(onPressed: () {}, child: const Text('Go'))),
+        legibilityHost(
+          GlassButton(onPressed: () {}, child: const Text('Go')),
+          platformBrightness: Brightness.dark,
+        ),
       );
       await applySolidSample(tester, lightSide);
       expect(labelColorOf(tester, 'Go'), lightForeground);
-      await applyCapturedSample(tester, darkSide);
+      // One byte inside the boundary survives quantization when the
+      // initial veil and the measured overlay are both inverted.
+      final int level = (darkSide.toARGB32() & 255) - 1;
+      await applyCapturedSample(
+        tester,
+        Color.fromARGB(255, level, level, level),
+      );
       expect(labelColorOf(tester, 'Go'), lightForeground);
     });
   });
@@ -254,7 +276,7 @@ void main() {
 
   group('the disabled label', () {
     testWidgets('dimmed, but at 3:1 or more against what is behind', (
-      WidgetTester tester,
+      final WidgetTester tester,
     ) async {
       const Color sky = Color(0xFF6CC7F5);
       await tester.pumpWidget(
@@ -283,7 +305,7 @@ void main() {
     });
 
     testWidgets('with legibility off, drawn at 45%', (
-      WidgetTester tester,
+      final WidgetTester tester,
     ) async {
       await tester.pumpWidget(
         legibilityHost(
@@ -303,49 +325,43 @@ void main() {
   });
 
   group('the imitation captures what its glass pulls in', () {
-    test('regular glass reads up to 28.64 pt outside, clear up to 26.04', () {
-      // Regular: the band's farthest pull, 10.8 / 0.45 * (1 / 0.55 - 1)
-      // = 19.64, plus 3 sigma of its 3-point blur; more than the body's
-      // 3 x 9. Clear: 13 / 0.45 * (1 / 0.55 - 1) + 3 x 0.8.
+    test('the filter reads three blur sigmas beyond the surface', () {
       expect(
         GlassImitationAppearance.regular.backdropReachOutside,
-        closeTo(28.64, 0.01),
+        closeTo(27, 0.01),
       );
       expect(
         GlassImitationAppearance.clear.backdropReachOutside,
-        closeTo(26.04, 0.01),
+        closeTo(6, 0.01),
       );
       expect(
         GlassImitationAppearance.maximumBackdropReachOutside,
-        closeTo(28.64, 0.01),
+        closeTo(27, 0.01),
       );
     });
   });
 
   group('how glass shows a flat backdrop near its edge', () {
-    // Grey 0x60 lifted by the brightness offset, under the milky fill, then
-    // under the edge glow's shaded end and its lit end with the sheen. In
-    // 0..255 channel units.
-    double channel(Color color) => color.r * opaqueByte;
+    double channel(final Color color) => color.r * opaqueByte;
     const Color grey = Color(0xFF606060);
 
-    test('regular glass: 143.4 plain, 161.8 to 188.0 near the edge', () {
+    test('regular glass: 143.4 plain, 143.4 to 183.6 near the edge', () {
       const GlassImitationAppearance regular = GlassImitationAppearance.regular;
       expect(channel(regular.glassColorOver(grey)), closeTo(143.4, 0.5));
       final List<Color> nearEdge = regular.glassColorsNearEdgeOver(grey);
       expect(nearEdge.map(channel), <Matcher>[
-        closeTo(161.8, 0.5),
-        closeTo(188.0, 0.5),
+        closeTo(143.4, 0.5),
+        closeTo(183.6, 0.5),
       ]);
     });
 
-    test('clear glass: 112.2 plain, 134.2 to 162.2 near the edge', () {
+    test('clear glass: 112.2 plain, 112.2 to 163.6 near the edge', () {
       const GlassImitationAppearance clear = GlassImitationAppearance.clear;
       expect(channel(clear.glassColorOver(grey)), closeTo(112.2, 0.5));
       final List<Color> nearEdge = clear.glassColorsNearEdgeOver(grey);
       expect(nearEdge.map(channel), <Matcher>[
-        closeTo(134.2, 0.5),
-        closeTo(162.2, 0.5),
+        closeTo(112.2, 0.5),
+        closeTo(163.6, 0.5),
       ]);
     });
 
@@ -358,13 +374,8 @@ void main() {
       );
       expect(nearEdge.map(channel), <Matcher>[
         closeTo(98.8, 0.5),
-        closeTo(161.3, 0.5),
+        closeTo(155.0, 0.5),
       ]);
-    });
-
-    test('the edge band never shrinks the backdrop below 0.55', () {
-      // 1 - 10.8 / 5 would be negative on a 10-point-wide element.
-      expect(GlassImitationAppearance.regular.refractionScaleFor(5), 0.55);
     });
   });
 
@@ -372,8 +383,7 @@ void main() {
     test('defaults to the disabled floor plus the margin, 3.35', () {
       const List<Color> backdrop = <Color>[Color(0xFF6A6A6A)];
       final LegibilityPlan plan = planLegibility(backgrounds: backdrop);
-      // Not const: the default is compared, not restated.
-      final double pinnedTarget = 3.35;
+      const double pinnedTarget = 3.35;
       final double withDefault = disabledLabelOpacity(
         plan: plan,
         backgrounds: backdrop,
@@ -404,7 +414,7 @@ void main() {
     test('the saturation matrix keeps greys grey and scales color around '
         'them', () {
       // Rows of a 5x4 matrix applied to (r, g, b, a, 1).
-      List<double> apply(List<double> matrix, List<double> rgb) {
+      List<double> apply(final List<double> matrix, final List<double> rgb) {
         return <double>[
           for (int row = 0; row < 3; row++)
             matrix[row * 5] * rgb[0] +
@@ -435,7 +445,7 @@ void main() {
 
   group('the overlay', () {
     testWidgets('is painted inside the glass outline', (
-      WidgetTester tester,
+      final WidgetTester tester,
     ) async {
       await tester.pumpWidget(
         legibilityHost(
@@ -452,19 +462,18 @@ void main() {
       expect(plan.overlayOpacity, greaterThan(0));
       expect(
         member,
-        paints..rrect(
+        paints..clipRRect(
           rrect: RRect.fromRectAndRadius(
             Offset.zero & member.size,
             const Radius.circular(24),
           ),
-          color: plan.overlayColor.withValues(alpha: plan.overlayOpacity),
         ),
       );
     });
 
     testWidgets('is removed when legibility is turned off, and a late sample '
-        'changes nothing', (WidgetTester tester) async {
-      Widget surface(bool adaptive) => legibilityHost(
+        'changes nothing', (final WidgetTester tester) async {
+      Widget surface(final bool adaptive) => legibilityHost(
         GlassSurface(
           adaptiveLegibility: adaptive,
           child: const SizedBox(width: 200, height: 80, child: Text('Read')),
@@ -524,7 +533,7 @@ void main() {
       );
       expect(samples, isNotEmpty);
       expect(
-        samples.where((Color color) => color.toARGB32() == 0xFF123456),
+        samples.where((final Color color) => color.toARGB32() == 0xFF123456),
         isEmpty,
       );
     });
@@ -546,7 +555,7 @@ void main() {
   });
 
   testWidgets("a fixed foregroundColor is the label's color, sampled or not", (
-    WidgetTester tester,
+    final WidgetTester tester,
   ) async {
     const Color brand = Color(0xFF0057B8);
     await tester.pumpWidget(

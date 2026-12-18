@@ -4,10 +4,14 @@ import 'package:flutter/services.dart';
 import 'launch_environment_stub.dart'
     if (dart.library.io) 'launch_environment_io.dart';
 
-/// The channel the iOS runner answers with its launch environment. The
-/// runner (`ios/Runner/AppDelegate.swift`) declares the same names.
+/// The channel the phone runners answer with their launch environment. Each
+/// one (`ios/Runner/AppDelegate.swift`, Android's `MainActivity.kt`)
+/// declares the same names.
 abstract final class LaunchEnvironmentChannel {
+  /// The Flutter method channel name.
   static const String name = 'molten_glass_example/launch_environment';
+
+  /// The call that reads the runner environment.
   static const String readMethod = 'read';
 
   /// Only variables with this prefix are passed to the app.
@@ -48,22 +52,29 @@ abstract final class LaunchVariable {
 }
 
 /// Variables that set the example's starting state from outside: a script
-/// launching it with `simctl launch`, the iOS UI tests (XCUITest
-/// `launchEnvironment`) or the web page's query. Loaded once, before
-/// `runApp`.
+/// launching it with `simctl launch` or `am start`, the iOS UI tests
+/// (XCUITest `launchEnvironment`) or the web page's query. Loaded once,
+/// before `runApp`.
 abstract final class LaunchEnvironment {
   static Map<String, String> _values = const <String, String>{};
 
-  /// Reads the variables: from the iOS runner on iOS (Dart's own
-  /// `Platform.environment` doesn't see what simctl passes there), from the
-  /// page's query parameters on the web (`?MOLTEN_GLASS_START_SCREEN=…`),
-  /// and from the process environment elsewhere.
+  // The platforms whose runner answers [LaunchEnvironmentChannel].
+  static const Set<TargetPlatform> _runnerPlatforms = <TargetPlatform>{
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+  };
+
+  /// Reads the variables: from the runner on iOS and Android (Dart's own
+  /// `Platform.environment` doesn't see what simctl passes, and Android
+  /// passes intent extras), from the page's query parameters on the web
+  /// (`?MOLTEN_GLASS_START_SCREEN=…`), and from the process environment
+  /// elsewhere.
   static Future<void> load() async {
     if (kIsWeb) {
       _values = _withPrefix(Uri.base.queryParameters);
       return;
     }
-    if (defaultTargetPlatform != TargetPlatform.iOS) {
+    if (!_runnerPlatforms.contains(defaultTargetPlatform)) {
       _values = _withPrefix(readProcessEnvironment());
       return;
     }
@@ -84,7 +95,7 @@ abstract final class LaunchEnvironment {
     }
   }
 
-  static Map<String, String> _withPrefix(Map<String, String> values) {
+  static Map<String, String> _withPrefix(final Map<String, String> values) {
     return <String, String>{
       for (final MapEntry<String, String> entry in values.entries)
         if (entry.key.startsWith(LaunchEnvironmentChannel.variablePrefix))
@@ -93,5 +104,5 @@ abstract final class LaunchEnvironment {
   }
 
   /// The value of [name], or null.
-  static String? value(String name) => _values[name];
+  static String? value(final String name) => _values[name];
 }

@@ -40,7 +40,7 @@ class GlassShape {
 
   /// The rectangle the outline occupies inside [bounds]. A circle is the
   /// centered square that fits; every other kind fills [bounds].
-  Rect resolveFrame(Rect bounds) {
+  Rect resolveFrame(final Rect bounds) {
     if (kind != GlassShapeKind.circle) return bounds;
     final double diameter = math.min(bounds.width, bounds.height);
     return Rect.fromCenter(
@@ -51,8 +51,9 @@ class GlassShape {
   }
 
   /// The corner radius this outline has when drawn in [frame].
-  double resolveCornerRadius(Rect frame) {
-    final double halfShortestSide = frame.shortestSide / 2;
+  double resolveCornerRadius(final Rect frame) {
+    const int sidesPerDiameter = 2;
+    final double halfShortestSide = frame.shortestSide / sidesPerDiameter;
     if (kind == GlassShapeKind.roundedRectangle) {
       return math.min(cornerRadius, halfShortestSide);
     }
@@ -60,7 +61,7 @@ class GlassShape {
   }
 
   /// The rounded rectangle this outline is, inside [bounds].
-  RRect toRoundedRectangle(Rect bounds) {
+  RRect toRoundedRectangle(final Rect bounds) {
     final Rect frame = resolveFrame(bounds);
     return RRect.fromRectAndRadius(
       frame,
@@ -69,7 +70,7 @@ class GlassShape {
   }
 
   @override
-  bool operator ==(Object other) {
+  bool operator ==(final Object other) {
     return other is GlassShape &&
         other.kind == kind &&
         other.cornerRadius == cornerRadius;
@@ -80,9 +81,13 @@ class GlassShape {
 
   @override
   String toString() {
+    const String roundedPrefix = 'GlassShape.roundedRectangle(cornerRadius: ';
+    const String shapePrefix = 'GlassShape.';
+    const String close = ')';
+    const String emptyArguments = '()';
     if (kind == GlassShapeKind.roundedRectangle) {
-      return 'GlassShape.roundedRectangle(cornerRadius: $cornerRadius)';
+      return '$roundedPrefix$cornerRadius$close';
     }
-    return 'GlassShape.${kind.name}()';
+    return '$shapePrefix${kind.name}$emptyArguments';
   }
 }

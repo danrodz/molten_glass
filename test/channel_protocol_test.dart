@@ -47,9 +47,11 @@ Map<String, Map<String, String>> _readSwiftProtocol() {
 void main() {
   // The Dart side's names, keyed by the member name both sides use.
   const Map<String, String> dartMethods = <String, String>{
+    'waitForMaterial': GlassChannelMethod.waitForMaterial,
     'update': GlassChannelMethod.update,
     'sample': GlassChannelMethod.sample,
     'pressChanged': GlassChannelMethod.pressChanged,
+    'materialTraitChanged': GlassChannelMethod.materialTraitChanged,
     'tap': GlassChannelMethod.tap,
     'isGlassEffectAvailable': GlassChannelMethod.isGlassEffectAvailable,
     'accessibilitySettings': GlassChannelMethod.accessibilitySettings,
@@ -64,7 +66,12 @@ void main() {
     'shape': GlassChannelKey.shape,
     'cornerRadius': GlassChannelKey.cornerRadius,
     'style': GlassChannelKey.style,
+    'interfaceStyle': GlassChannelKey.interfaceStyle,
+    'appearance': GlassChannelKey.appearance,
+    'eventMicros': GlassChannelKey.eventMicros,
+    'initial': GlassChannelKey.initial,
     'tint': GlassChannelKey.tint,
+    'pressLight': GlassChannelKey.pressLight,
     'interactive': GlassChannelKey.interactive,
     'tappable': GlassChannelKey.tappable,
     'clip': GlassChannelKey.clip,
@@ -106,6 +113,10 @@ void main() {
     expect(enums['GlassChannelStyle'], <String, String>{
       for (final GlassStyle style in GlassStyle.values) style.name: style.name,
     });
+    expect(enums['GlassChannelInterfaceStyle'], <String, String>{
+      for (final style in GlassChannelInterfaceStyle.values)
+        style.name: style.name,
+    });
   });
 
   test("Swift reads colors in Dart's ARGB layout", () {
@@ -115,7 +126,7 @@ void main() {
     };
     const Color color = Color(0x80FF4000);
     final int argb = color.toARGB32();
-    int channel(String shift) => (argb >> shifts[shift]!) & 0xFF;
+    int channel(final String shift) => (argb >> shifts[shift]!) & 0xFF;
     expect(channel('alphaShift'), 0x80);
     expect(channel('redShift'), 0xFF);
     expect(channel('greenShift'), 0x40);

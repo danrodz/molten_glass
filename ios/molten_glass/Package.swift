@@ -8,7 +8,7 @@ let package = Package(
         .iOS("13.0")
     ],
     products: [
-        .library(name: "native-glass", targets: ["molten_glass"])
+        .library(name: "molten-glass", targets: ["molten_glass"])
     ],
     dependencies: [
         .package(name: "FlutterFramework", path: "../FlutterFramework")

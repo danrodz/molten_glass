@@ -22,20 +22,49 @@ const String accessibilityDumpPrefix = 'ACCESSIBILITYDUMP';
 
 /// The keys of the dump's JSON.
 abstract final class AccessibilityDumpKey {
+  /// Physical pixels per logical pixel.
   static const String devicePixelRatio = 'devicePixelRatio';
+
+  /// Whether high contrast is enabled.
   static const String highContrast = 'highContrast';
+
+  /// The visible items captured in this frame.
   static const String items = 'items';
+
+  /// The label text or icon identifier.
   static const String text = 'text';
+
+  /// The full label bounds.
   static const String rect = 'rect';
+
+  /// The label bounds after clipping.
   static const String visibleRect = 'visibleRect';
+
+  /// The label color in ARGB.
   static const String color = 'color';
+
+  /// The number of distinct colors in the label.
   static const String colorCount = 'colorCount';
+
+  /// The resolved widget opacity.
   static const String opacity = 'opacity';
+
+  /// The scaled font size in logical pixels.
   static const String fontSize = 'fontSize';
+
+  /// Whether the label uses bold type.
   static const String bold = 'bold';
+
+  /// Whether the item represents an icon.
   static const String isIcon = 'isIcon';
+
+  /// Whether the item sits on glass.
   static const String onGlass = 'onGlass';
+
+  /// The bounds of the glass surface under the item.
   static const String glassRect = 'glassRect';
+
+  /// Whether the control is disabled.
   static const String disabled = 'disabled';
 }
 
@@ -114,18 +143,21 @@ class AccessibilityDumper {
     }
   }
 
-  static void _visit(RenderObject node, List<Map<String, Object?>> items) {
+  static void _visit(
+    final RenderObject node,
+    final List<Map<String, Object?>> items,
+  ) {
     if (node is RenderParagraph && node.hasSize && node.attached) {
       final Map<String, Object?>? item = describe(node);
       if (item != null) items.add(item);
       return;
     }
-    node.visitChildren((RenderObject child) => _visit(child, items));
+    node.visitChildren((final RenderObject child) => _visit(child, items));
   }
 
   /// The dump's entry for [paragraph], or null when it isn't on screen.
   @visibleForTesting
-  static Map<String, Object?>? describe(RenderParagraph paragraph) {
+  static Map<String, Object?>? describe(final RenderParagraph paragraph) {
     // The transform to the view is in logical pixels.
     final Rect logical = MatrixUtils.transformRect(
       paragraph.getTransformTo(null),
@@ -168,9 +200,9 @@ class AccessibilityDumper {
   /// every span inheriting its parent's; null for text with none declared.
   /// Widgets inside the text are paragraphs of their own, dumped apart.
   static void _collectDeclaredColors(
-    InlineSpan span,
-    Color? inherited,
-    Set<Color?> colors,
+    final InlineSpan span,
+    final Color? inherited,
+    final Set<Color?> colors,
   ) {
     if (span is! TextSpan) return;
     final Color? color = span.style?.color ?? inherited;
@@ -184,7 +216,7 @@ class AccessibilityDumper {
   /// The one color all of the text is declared in, or null when there are
   /// several or some text has none: such a label can't be measured by one
   /// color.
-  static Color? _singleColor(Set<Color?> colors) {
+  static Color? _singleColor(final Set<Color?> colors) {
     if (colors.length != 1) return null;
     return colors.single;
   }
@@ -192,7 +224,7 @@ class AccessibilityDumper {
   /// Whether the label is inside a control its semantics mark disabled: the
   /// nearest ancestor that says enabled or not decides. A label that is only
   /// faded is judged as a readable one.
-  static bool _isInDisabledControl(RenderObject node) {
+  static bool _isInDisabledControl(final RenderObject node) {
     RenderObject? current = node.parent;
     while (current != null) {
       if (current is SemanticsAnnotationsMixin) {
@@ -204,18 +236,18 @@ class AccessibilityDumper {
     return false;
   }
 
-  static String _iconName(String text) {
+  static String _iconName(final String text) {
     final String codePoint = text.runes.first.toRadixString(_hexadecimalRadix);
     return '$accessibilityDumpIconTextPrefix$codePoint';
   }
 
-  static List<double> _encode(Rect rect) {
+  static List<double> _encode(final Rect rect) {
     return <double>[rect.left, rect.top, rect.width, rect.height];
   }
 
   /// [logical] cut down by every clip its ancestors paint it through (scroll
   /// viewports, clip widgets), in screen coordinates.
-  static Rect _visibleRect(RenderObject node, Rect logical) {
+  static Rect _visibleRect(final RenderObject node, final Rect logical) {
     Rect visible = logical;
     RenderObject child = node;
     RenderObject? parent = node.parent;
@@ -235,7 +267,7 @@ class AccessibilityDumper {
     return visible;
   }
 
-  static RenderView? _viewOf(RenderObject node) {
+  static RenderView? _viewOf(final RenderObject node) {
     RenderObject? current = node;
     while (current != null) {
       if (current is RenderView) return current;
@@ -244,7 +276,7 @@ class AccessibilityDumper {
     return null;
   }
 
-  static double _effectiveOpacity(RenderObject node) {
+  static double _effectiveOpacity(final RenderObject node) {
     double opacity = 1;
     RenderObject? current = node.parent;
     while (current != null) {
@@ -259,7 +291,7 @@ class AccessibilityDumper {
 
   /// The box of the glass element the label sits on, in logical screen
   /// pixels, or null when it isn't on glass.
-  static List<double>? _glassRect(RenderObject node) {
+  static List<double>? _glassRect(final RenderObject node) {
     RenderObject? current = node.parent;
     while (current != null) {
       if (current.runtimeType.toString() == _glassMemberTypeName &&

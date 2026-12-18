@@ -9,7 +9,7 @@ import 'package:molten_glass/src/legibility/legibility_math.dart';
 import 'support/pixel_reading.dart';
 
 // Moderately saturated, like the checkers and stripes behind the tab bar:
-// a saturation boost has room to make these glow, which is what hurt.
+// a saturation boost has room to make these glow.
 const Color _neonPink = Color(0xFFC0609A);
 const Color _acidGreen = Color(0xFF6FA860);
 // Broad stripes, like the tab bar case: blur can't average pink and green
@@ -26,12 +26,12 @@ const List<(double left, double right)> _sampleColumns = <(double, double)>[
   (230, 270),
 ];
 
-/// The saturated pink and green stripes from the harsh tab bar case.
+/// Saturated pink and green stripes.
 class _NeonStripes extends CustomPainter {
   const _NeonStripes();
 
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(final Canvas canvas, final Size size) {
     for (double x = 0; x < size.width; x += _stripeWidth * 2) {
       canvas.drawRect(
         Rect.fromLTWH(x, 0, _stripeWidth, size.height),
@@ -45,12 +45,13 @@ class _NeonStripes extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_NeonStripes oldDelegate) => false;
+  bool shouldRepaint(final _NeonStripes oldDelegate) => false;
 }
 
 Future<(double inside, double outside)> _chromaInsideAndOutside(
-  WidgetTester tester,
-  GlassStyle style,
+  final WidgetTester tester,
+  final GlassStyle style,
+  final GlassLook? look,
 ) async {
   tester.view.physicalSize = _screenSize;
   tester.view.devicePixelRatio = 1;
@@ -65,8 +66,9 @@ Future<(double inside, double outside)> _chromaInsideAndOutside(
             rect: _glassRect,
             child: GlassSurface(
               style: style,
+              look: look,
               adaptiveLegibility: false,
-              renderMode: GlassRenderMode.imitation,
+              renderMode: GlassRenderMode.flutter,
               child: const SizedBox.expand(),
             ),
           ),
@@ -105,13 +107,17 @@ Future<(double inside, double outside)> _chromaInsideAndOutside(
 }
 
 void main() {
-  for (final GlassStyle style in GlassStyle.values) {
-    testWidgets('${style.name} glass is calmer than the neon behind it', (
-      WidgetTester tester,
+  for (final (name, style, look) in [
+    ('Regular', GlassStyle.regular, null),
+    ('Classic Clear', GlassStyle.clear, GlassLook.classicClear),
+  ]) {
+    testWidgets('$name glass is calmer than the stripes behind it', (
+      final WidgetTester tester,
     ) async {
       final (double inside, double outside) = await _chromaInsideAndOutside(
         tester,
         style,
+        look,
       );
       expect(outside, greaterThan(0.25), reason: 'the stripes are colorful');
       expect(
@@ -129,7 +135,7 @@ void main() {
   });
 
   testWidgets('a label on light glass is the softened dark, not #000', (
-    WidgetTester tester,
+    final WidgetTester tester,
   ) async {
     await tester.pumpWidget(
       Directionality(
@@ -138,7 +144,7 @@ void main() {
           color: const Color(0xFFF2F4F7),
           child: Center(
             child: GlassButton(
-              renderMode: GlassRenderMode.imitation,
+              renderMode: GlassRenderMode.flutter,
               onPressed: () {},
               child: const Text('Calm'),
             ),

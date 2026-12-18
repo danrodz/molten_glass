@@ -1,254 +1,170 @@
 import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
-import 'demo_style.dart';
-
-// How many times the cards repeat, so the page is long enough to scroll.
-const int _cardRepeatCount = 4;
-
-// Room above the first card and below the last for the glass bars.
-const EdgeInsets _pagePadding = EdgeInsets.fromLTRB(16, 100, 16, 140);
-const double _cardSpacing = 16;
-
-const double _cardCornerRadius = 28;
-const double _cardMinimumHeight = 220;
-const EdgeInsets _cardPadding = EdgeInsets.all(20);
-const double _titleFontSize = 54;
-const double _titleLetterSpacing = -1;
-const double _titleToSubtitleSpacing = 6;
-const double _subtitleFontSize = 16;
-
-const double _stripeWidth = 14;
-// The distance between stripes, in stripe widths.
-const double _stripeSpacingFactor = 2.5;
-
-const int _circleCount = 14;
-const double _circleMinimumRadius = 12;
-const double _circleRadiusRange = 40;
-const double _circleAlpha = 0.85;
-const double _dotMinimumRadius = 6;
-const double _dotRadiusRange = 10;
-
-const double _checkerCellSize = 28;
-
-/// A long, loud, scrolling page for the glass to sit on: color fields,
-/// stripes, big type and small type, so blur, tint and refraction all have
-/// something to show.
+/// A scrolling coastal map that extends behind every control.
 class ColorfulScrollingBackdrop extends StatelessWidget {
   /// Creates the backdrop.
-  const ColorfulScrollingBackdrop({super.key});
+  const ColorfulScrollingBackdrop({this.keepMapScale = false, super.key});
 
-  static const List<_PosterCard> _cards = <_PosterCard>[
-    _PosterCard(
-      title: 'Citrus',
-      subtitle: 'Orange, lime and grapefruit',
-      colors: DemoGradients.citrus,
-      pattern: _PosterPattern.stripes,
-    ),
-    _PosterCard(
-      title: 'Ocean',
-      subtitle: 'Deep blue to teal',
-      colors: DemoGradients.ocean,
-      pattern: _PosterPattern.circles,
-    ),
-    _PosterCard(
-      title: 'Sunset',
-      subtitle: 'Pink, purple, red',
-      colors: DemoGradients.sunset,
-      pattern: _PosterPattern.checkers,
-    ),
-    _PosterCard(
-      title: 'Forest',
-      subtitle: 'Moss and fern',
-      colors: DemoGradients.forest,
-      pattern: _PosterPattern.stripes,
-    ),
-    _PosterCard(
-      title: 'Neon',
-      subtitle: 'Electric night',
-      colors: DemoGradients.neon,
-      pattern: _PosterPattern.circles,
-    ),
-  ];
+  /// Keep streets square in the short settings preview.
+  final bool keepMapScale;
 
   @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: DemoGradients.page,
-        ),
-      ),
-      child: ListView.builder(
-        padding: _pagePadding,
-        itemCount: _cards.length * _cardRepeatCount,
-        itemBuilder: (BuildContext context, int index) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: _cardSpacing),
-            child: _cards[index % _cards.length],
-          );
-        },
-      ),
-    );
-  }
-}
-
-enum _PosterPattern { stripes, circles, checkers }
-
-class _PosterCard extends StatelessWidget {
-  const _PosterCard({
-    required this.title,
-    required this.subtitle,
-    required this.colors,
-    required this.pattern,
-  });
-
-  final String title;
-  final String subtitle;
-  final List<Color> colors;
-  final _PosterPattern pattern;
-
-  @override
-  Widget build(BuildContext context) {
-    // One focusable element per card: its text is content a screen reader
-    // must reach (Apple's audit flags visible text missing from the tree), and
-    // a focusable element inside the scroll region is what keeps it keyboard
-    // reachable on the web.
-    return Semantics(
-      container: true,
-      focusable: true,
-      label: '$title, $subtitle',
-      excludeSemantics: true,
-      child: _buildCard(),
-    );
-  }
-
-  Widget _buildCard() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(_cardCornerRadius),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: _cardMinimumHeight),
-        child: CustomPaint(
-          painter: _PosterPainter(colors: colors, pattern: pattern),
-          child: Padding(
-            padding: _cardPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[
-                Text(
-                  title.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: _titleFontSize,
-                    fontWeight: FontWeight.w900,
-                    color: DemoColors.white,
-                    height: 1,
-                    letterSpacing: _titleLetterSpacing,
-                  ),
-                ),
-                const SizedBox(height: _titleToSubtitleSpacing),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: _subtitleFontSize,
-                    fontWeight: FontWeight.w600,
-                    color: DemoColors.posterSubtitle,
-                  ),
-                ),
-              ],
+  Widget build(final BuildContext context) {
+    final bool dark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    return LayoutBuilder(
+      builder: (final context, final constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Semantics(
+            label: 'Coastal trail from the harbor to the headland',
+            image: true,
+            focusable: true,
+            child: CustomPaint(
+              key: const ValueKey<String>('coast'),
+              size: Size(
+                constraints.maxWidth,
+                keepMapScale
+                    ? math.max(
+                        constraints.maxHeight * 2,
+                        constraints.maxWidth * 1688 / 390,
+                      )
+                    : constraints.maxHeight * 2,
+              ),
+              painter: Coast(dark),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-class _PosterPainter extends CustomPainter {
-  const _PosterPainter({required this.colors, required this.pattern});
+/// The same map can be painted into a fixed comparison window.
+class Coast extends CustomPainter {
+  /// Select the light or dark map.
+  const Coast(this.dark);
 
-  final List<Color> colors;
-  final _PosterPattern pattern;
+  /// Whether the sky is dark.
+  final bool dark;
+  static const double _width = 390;
+  static const double _height = 844;
+  static const double _block = 38;
+  static const Color _foam = Color(0x60FFFFFF);
+  static const Color _paper = Color(0xFFFFFAEC);
+  static const Color _pin = Color(0xFFFF6544);
+  static const Color _deep = Color(0xFF174475);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final Rect bounds = Offset.zero & size;
+  void paint(final Canvas canvas, final Size size) {
+    canvas.save();
+    canvas.scale(size.width / _width, size.height / (_height * 2));
+    const Rect area = Rect.fromLTWH(0, 0, _width, _height * 2);
+    final Path shoreline = Path()
+      ..moveTo(270, 0)
+      ..cubicTo(350, 135, 80, 110, 118, 258)
+      ..cubicTo(145, 362, 320, 310, 290, 480)
+      ..cubicTo(256, 630, 14, 565, 120, 752)
+      ..cubicTo(213, 898, 395, 816, 240, 1080)
+      ..cubicTo(131, 1270, 35, 1210, 98, 1420)
+      ..cubicTo(149, 1570, 360, 1512, 270, _height * 2);
+    final Path land = Path.from(shoreline)
+      ..lineTo(0, _height * 2)
+      ..lineTo(0, 0)
+      ..close();
+    final sea = dark
+        ? const <Color>[Color(0xff193355), Color(0xff086675)]
+        : const <Color>[Color(0xff4fa6dd), Color(0xff70d8cb)];
     canvas.drawRect(
-      bounds,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: colors,
-        ).createShader(bounds),
+      area,
+      Paint()..shader = LinearGradient(colors: sea).createShader(area),
     );
-    switch (pattern) {
-      case _PosterPattern.stripes:
-        _paintStripes(canvas, size);
-      case _PosterPattern.circles:
-        _paintCircles(canvas, size);
-      case _PosterPattern.checkers:
-        _paintCheckers(canvas, size);
-    }
-  }
-
-  void _paintStripes(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = DemoColors.posterStripe
-      ..strokeWidth = _stripeWidth;
-    const double stripeStep = _stripeWidth * _stripeSpacingFactor;
-    for (double x = -size.height; x < size.width; x += stripeStep) {
-      canvas.drawLine(
-        Offset(x, size.height),
-        Offset(x + size.height, 0),
-        paint,
-      );
-    }
-  }
-
-  void _paintCircles(Canvas canvas, Size size) {
-    // Seeded by the card's first color, so each card keeps its own circles.
-    final math.Random random = math.Random(colors.first.toARGB32());
-    for (int index = 0; index < _circleCount; index++) {
-      final Offset center = Offset(
-        random.nextDouble() * size.width,
-        random.nextDouble() * size.height,
-      );
-      canvas.drawCircle(
-        center,
-        _circleMinimumRadius + random.nextDouble() * _circleRadiusRange,
+    for (final distance in <double>[
+      10,
+      24,
+      42,
+      64,
+      90,
+      120,
+      154,
+      192,
+      234,
+      280,
+    ]) {
+      canvas.drawPath(
+        shoreline.shift(Offset(distance, 0)),
         Paint()
-          ..color = colors[index % colors.length].withValues(
-            alpha: _circleAlpha,
-          ),
-      );
-      canvas.drawCircle(
-        center,
-        _dotMinimumRadius + random.nextDouble() * _dotRadiusRange,
-        Paint()..color = DemoColors.posterDot,
+          ..color = _foam
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
       );
     }
-  }
-
-  void _paintCheckers(Canvas canvas, Size size) {
-    final Paint paint = Paint()..color = DemoColors.posterChecker;
-    for (double y = 0; y < size.height; y += _checkerCellSize) {
-      for (double x = 0; x < size.width; x += _checkerCellSize) {
-        final bool isDark = ((x + y) / _checkerCellSize).round().isEven;
-        if (!isDark) continue;
-        canvas.drawRect(
-          Rect.fromLTWH(x, y, _checkerCellSize, _checkerCellSize),
-          paint,
-        );
-      }
+    canvas.drawPath(
+      land,
+      Paint()
+        ..color = (dark ? const Color(0xff304e47) : const Color(0xfff8dfa8)),
+    );
+    canvas.save();
+    canvas.clipPath(land);
+    canvas.rotate(-math.pi / 9);
+    final street = Paint()
+      ..color = (dark ? const Color(0x306fd7c8) : _paper)
+      ..strokeWidth = 4;
+    for (double x = -640; x < _width; x += _block) {
+      canvas.drawLine(Offset(x, 0), Offset(x, 1800), street);
     }
+    for (double y = 0; y < 1800; y += _block * 1.5) {
+      canvas.drawLine(Offset(-640, y), Offset(_width, y), street);
+    }
+    final park = Paint()
+      ..color = (dark ? const Color(0xff20745d) : const Color(0xff91cd91));
+    for (final center in const <Offset>[
+      Offset(76, 57),
+      Offset(-76, 228),
+      Offset(38, 456),
+      Offset(-228, 741),
+      Offset(-114, 1026),
+      Offset(-456, 1311),
+    ]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: center, width: 72, height: 110),
+          const Radius.circular(8),
+        ),
+        park,
+      );
+    }
+    canvas.restore();
+    final trail = Path()
+      ..moveTo(186, 0)
+      ..cubicTo(238, 124, 38, 134, 86, 270)
+      ..cubicTo(123, 377, 285, 361, 254, 479)
+      ..cubicTo(225, 592, -14, 567, 74, 758)
+      ..cubicTo(110, 841, 349, 918, 188, 1050)
+      ..cubicTo(10, 1230, 23, 1472, 190, 1688);
+    for (final width in <double>[9, 5]) {
+      canvas.drawPath(
+        trail,
+        Paint()
+          ..color = (width == 9 ? _paper : _deep)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width,
+      );
+    }
+    for (final point in const <Offset>[
+      Offset(86, 270),
+      Offset(254, 479),
+      Offset(74, 758),
+      Offset(188, 1050),
+    ]) {
+      canvas.drawCircle(point, 13, Paint()..color = _paper);
+      canvas.drawCircle(point, 9, Paint()..color = _pin);
+    }
+    if (dark) canvas.drawRect(area, Paint()..color = const Color(0x66021529));
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_PosterPainter oldDelegate) {
-    return oldDelegate.colors != colors || oldDelegate.pattern != pattern;
-  }
+  bool shouldRepaint(final Coast oldDelegate) => dark != oldDelegate.dark;
 }

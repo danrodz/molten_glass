@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 
 import 'color_math.dart';
 import 'glass_element.dart';
 import 'glass_shape.dart';
+import 'glass_look.dart';
 import 'glass_style.dart';
 
 /// Apple's minimum touch target (Human Interface Guidelines), in points.
@@ -29,9 +31,10 @@ const Color _unmanagedForeground = opaqueWhite;
 
 /// A Liquid Glass button: a [GlassSurface] that reports taps.
 ///
-/// On iOS 26 and later the glass is a `UIGlassEffect` with `isInteractive`
-/// set when [interactive] is true, and its touches go to UIKit. Elsewhere the
-/// imitation grows and brightens under the finger.
+/// With the automatic renderer on iOS 26 and later the glass is a
+/// `UIGlassEffect` with `isInteractive`
+/// set when [interactive] is true, and its touches go to UIKit. Elsewhere
+/// Flutter grows and brightens the glass under the finger.
 ///
 /// A circle button sizes itself to a square around [child]:
 ///
@@ -49,6 +52,7 @@ class GlassButton extends StatelessWidget {
     required this.child,
     this.shape = const GlassShape.capsule(),
     this.style = GlassStyle.regular,
+    this.look,
     this.tint,
     this.interactive = true,
     this.padding,
@@ -69,8 +73,12 @@ class GlassButton extends StatelessWidget {
   /// The glass outline. Capsule by default, like Apple's glass buttons.
   final GlassShape shape;
 
-  /// Regular or clear glass.
+  /// Regular or clear glass. A [look], or one set around it with
+  /// [GlassLook.scope], decides the material instead, its style included.
   final GlassStyle style;
+
+  /// Overrides the nearest group or app look, including its base style.
+  final GlassLook? look;
 
   /// Colors the glass, like `UIGlassEffect.tintColor`; use it for the
   /// prominent action.
@@ -90,8 +98,8 @@ class GlassButton extends StatelessWidget {
   final Color? foregroundColor;
 
   /// Whether the label color and a dim or lift of the glass under it adapt
-  /// to what is actually behind the button, so the label keeps WCAG AA
-  /// contrast (7:1 with Increase Contrast; see the package README). On by
+  /// to what is actually behind the button, aiming for WCAG AA contrast
+  /// (7:1 with Increase Contrast; see the package README). On by
   /// default. Off, the label is [foregroundColor] (white by default) and a
   /// disabled label is dimmed by a fixed amount.
   final bool adaptiveLegibility;
@@ -137,7 +145,7 @@ class GlassButton extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(final BuildContext context) {
     Widget content = DefaultTextStyle.merge(
       style: const TextStyle(
         fontSize: _labelFontSize,
@@ -178,22 +186,114 @@ class GlassButton extends StatelessWidget {
         enabled: _isEnabled,
         label: semanticLabel,
         onTap: onPressed,
-        child: GlassElement(
+        child: _ButtonFocus(
           shape: shape,
-          style: style,
-          tint: tint,
-          interactive: interactive && _isEnabled,
-          renderMode: renderMode,
-          onTap: onPressed,
-          enabled: _isEnabled,
-          adaptiveLegibility: adaptiveLegibility,
-          foregroundColor: foregroundColor,
-          unmanagedForeground: _unmanagedForeground,
-          child: content,
+          onPressed: onPressed,
+          child: GlassElement(
+            shape: shape,
+            style: style,
+            look: look,
+            tint: tint,
+            interactive: interactive && _isEnabled,
+            renderMode: renderMode,
+            onTap: onPressed,
+            enabled: _isEnabled,
+            adaptiveLegibility: adaptiveLegibility,
+            foregroundColor: foregroundColor,
+            unmanagedForeground: _unmanagedForeground,
+            child: content,
+          ),
         ),
       ),
     );
   }
+}
+
+class _ButtonFocus extends StatelessWidget {
+  const _ButtonFocus({
+    required this.shape,
+    required this.onPressed,
+    required this.child,
+  });
+  final GlassShape shape;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  KeyEventResult _key(final FocusNode node, final KeyEvent event) {
+    if (!node.hasPrimaryFocus || onPressed == null) {
+      return KeyEventResult.ignored;
+    }
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter &&
+        key != LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    // Consume repeats too, so the surrounding app cannot activate twice.
+    if (event is KeyDownEvent) {
+      Actions.invoke(node.context!, const ActivateIntent());
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(final BuildContext context) {
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (final intent) {
+            onPressed?.call();
+            return null;
+          },
+        ),
+      },
+      child: Focus(
+        canRequestFocus: onPressed != null,
+        skipTraversal: onPressed == null,
+        descendantsAreFocusable: false,
+        onKeyEvent: _key,
+        child: Builder(
+          builder: (final context) {
+            final bool focused = Focus.of(context).hasPrimaryFocus;
+            return CustomPaint(
+              foregroundPainter: focused ? _FocusOutline(shape) : null,
+              child: child,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// The two strokes remain distinguishable over light and dark material.
+// A foreground painter leaves both UIKit and Flutter hit testing intact.
+class _FocusOutline extends CustomPainter {
+  const _FocusOutline(this.shape);
+  final GlassShape shape;
+  @override
+  void paint(final Canvas canvas, final Size size) {
+    const double inset = 2;
+    const double width = 3;
+    final RRect ring = shape
+        .toRoundedRectangle(Offset.zero & size)
+        .deflate(inset);
+    final Paint paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..color = opaqueWhite;
+    canvas.drawRRect(ring, paint);
+    canvas.drawRRect(
+      ring,
+      paint
+        ..strokeWidth = 1
+        ..color = opaqueBlack,
+    );
+  }
+
+  @override
+  bool shouldRepaint(final _FocusOutline oldDelegate) =>
+      shape != oldDelegate.shape;
 }
 
 /// Sizes itself to a square whose side is the child's longer side, with the
@@ -202,7 +302,7 @@ class _SquareAroundChild extends SingleChildRenderObjectWidget {
   const _SquareAroundChild({required super.child});
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
+  RenderObject createRenderObject(final BuildContext context) =>
       _RenderSquareAroundChild();
 }
 
@@ -210,7 +310,7 @@ class _RenderSquareAroundChild extends RenderShiftedBox {
   _RenderSquareAroundChild() : super(null);
 
   @override
-  Size computeDryLayout(BoxConstraints constraints) {
+  Size computeDryLayout(final BoxConstraints constraints) {
     final RenderBox? content = child;
     if (content == null) return constraints.smallest;
     final Size contentSize = content.getDryLayout(constraints.loosen());
